@@ -1,0 +1,1334 @@
+// @ts-check
+
+import { buildEnvFile, parseAlias, parseTemplate } from './env-data.mjs';
+import { createVault, openVault, readEnvelope, sealVault, writeEnvelope } from './vault.mjs';
+import { createEnvVault, createInitialVaultData, migrateVaultData, uniqueAlias } from './vault-data.mjs';
+
+const INITIAL_PASSWORD = '1234';
+const MIN_PASSWORD_LENGTH = 12;
+const MAX_TEMPLATE_BYTES = 1024 * 1024;
+const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+const COPY = Object.freeze({
+  es: Object.freeze({
+    eyebrow: 'Herramienta local de configuración',
+    appTitle: 'Variables de entorno',
+    intro: 'Prepare archivos .env desde plantillas locales. ' +
+      'Los valores y las plantillas se cifran en este navegador.',
+    footer: 'No se envían datos a servicios externos. La bóveda cifrada solo se guarda en este navegador; ' +
+      'si olvida la contraseña, no se puede recuperar.',
+    setupTitle: 'Configure la bóveda local',
+    setupIntro: 'No hay una bóveda guardada en este navegador. El código temporal de primer uso es 1234; ' +
+      'cámbielo ahora por una contraseña nueva.',
+    initialPassword: 'Código temporal de primer uso',
+    newPassword: 'Nueva contraseña de la bóveda',
+    confirmPassword: 'Confirme la nueva contraseña',
+    setupButton: 'Crear bóveda cifrada',
+    setupCodeError: 'El código de primer uso no coincide.',
+    passwordShort: 'Use una contraseña nueva de al menos 12 caracteres. No use 1234.',
+    passwordMismatch: 'Las contraseñas nuevas no coinciden.',
+    setupSecurity: 'El código 1234 solo permite iniciar esta configuración. No se guarda ni puede desbloquear ' +
+      'la bóveda después de crearla.',
+    unlockTitle: 'Desbloquee la bóveda',
+    unlockIntro: 'Ingrese la contraseña que eligió al configurarla. No se requiere nombre de usuario.',
+    password: 'Contraseña',
+    unlockButton: 'Desbloquear',
+    wrongPassword: 'No se pudo abrir la bóveda. Revise la contraseña o los datos locales; ' +
+      'no se modificó ni se borró nada.',
+    settingsTitle: 'Configuración del archivo .env',
+    settingsIntro: 'Los nombres, valores predeterminados y comentarios se cargan desde la plantilla seleccionada. ' +
+      'Los campos sensibles se ocultan inicialmente.',
+    securityNote: 'Se guardan localmente el texto cifrado, la sal y el vector de inicialización. La clave derivada ' +
+      'de su contraseña solo permanece en memoria mientras la bóveda está desbloqueada.',
+    downloadWarning: 'El archivo .env descargado contiene los valores en texto claro. ' +
+      'No lo comparta ni lo agregue al repositorio.',
+    backupWarning: 'Esta bóveda reside en este equipo. Mantenga copias seguras de las claves importantes fuera ' +
+      'del navegador.',
+    save: 'Guardar cambios',
+    download: 'Descargar .env',
+    addVariable: 'Añadir variable',
+    actionMenus: 'Menú de acciones',
+    fileMenu: 'Archivo',
+    editMenu: 'Editar',
+    vaultMenu: 'Bóveda',
+    indexTitle: 'Índice de variables',
+    unnamedVariable: 'Sin nombre',
+    vaultSelectorLabel: 'Bóveda seleccionada',
+    alias: 'Alias de la bóveda',
+    sourceFile: 'Plantilla: {file}',
+    importTemplate: 'Cargar plantilla',
+    templateImported: 'Plantilla agregada. Guarde los cambios para cifrarla en el almacenamiento local.',
+    templateLoadError: 'No se pudo leer la plantilla seleccionada.',
+    templateFileTypeError: 'Seleccione un archivo de plantilla con extensión .example, no un archivo .env.',
+    templateTooLarge: 'La plantilla debe tener un tamaño máximo de 1 MB.',
+    templateNoSettings: 'La plantilla no contiene variables KEY=VALUE válidas.',
+    aliasRequired: 'Ingrese un alias para cada bóveda.',
+    aliasDuplicate: 'Cada bóveda debe tener un alias diferente.',
+    aliasTooLong: 'Los alias no pueden superar 100 caracteres.',
+    unnamedVault: 'Sin alias',
+    changePassword: 'Cambiar contraseña',
+    lock: 'Bloquear',
+    unsaved: 'Hay cambios sin guardar.',
+    saved: 'Cambios guardados localmente.',
+    saving: 'Guardando…',
+    saveError: 'No se pudo guardar la bóveda local. Revise el espacio y los permisos de almacenamiento del navegador.',
+    variablesTitle: 'Variables de la plantilla',
+    customTitle: 'Variables adicionales',
+    customIntro: 'Añada pares clave/valor que no estén en .env.example. Se agregarán al final del archivo descargado.',
+    emptyCustom: 'Todavía no hay variables adicionales.',
+    variableName: 'Nombre de variable',
+    variableValue: 'Valor',
+    remove: 'Quitar',
+    showValue: 'Mostrar',
+    hideValue: 'Ocultar',
+    invalidName: 'Use un nombre de variable válido: letras, números y guion bajo; no puede comenzar con un número.',
+    duplicateName: 'No repita nombres de variables ni use nombres que ya estén en la plantilla.',
+    invalidValue: 'Los valores deben estar en una sola línea y no pueden contener caracteres de control.',
+    downloadIncomplete: 'Hay {count} valores vacíos. Algunos pueden ser opcionales. ' +
+      '¿Desea descargar el archivo de todos modos?',
+    downloadError: 'No se pudo preparar el archivo .env. Revise los nombres y valores de las variables adicionales.',
+    passwordDialogTitle: 'Cambiar contraseña de la bóveda',
+    currentPassword: 'Contraseña actual',
+    updatePassword: 'Actualizar contraseña',
+    cancel: 'Cancelar',
+    passwordChanged: 'Contraseña actualizada. Use la nueva contraseña la próxima vez que desbloquee la bóveda.',
+    currentPasswordError: 'La contraseña actual no es correcta.',
+    passwordUpdatedError: 'No se pudo actualizar la contraseña. La bóveda guardada no se modificó.',
+    startupError: 'No se pudo cargar .env.example o leer la bóveda local. No se modificaron los datos.',
+    serviceWorkerError: 'No se pudo preparar el modo PWA sin conexión. ' +
+      'Puede continuar mientras este servidor local esté activo.',
+    install: 'Instalar',
+    installUnavailable: 'Use el menú del navegador y elija Instalar aplicación o Añadir a Dock.',
+    discardChanges: 'Hay cambios sin guardar. ¿Desea descartarlos y bloquear la bóveda?',
+  }),
+  en: Object.freeze({
+    eyebrow: 'Local configuration tool',
+    appTitle: 'Environment variables',
+    intro: 'Prepare .env files from local templates. ' +
+      'Values and templates are encrypted in this browser.',
+    footer: 'No data is sent to external services. The encrypted vault is stored only in this browser; ' +
+      'if you forget the password, it cannot be recovered.',
+    setupTitle: 'Set up the local vault',
+    setupIntro: 'There is no vault saved in this browser. The temporary first-use code is 1234; ' +
+      'change it now to a new password.',
+    initialPassword: 'Temporary first-use code',
+    newPassword: 'New vault password',
+    confirmPassword: 'Confirm new password',
+    setupButton: 'Create encrypted vault',
+    setupCodeError: 'The first-use code does not match.',
+    passwordShort: 'Use a new password of at least 12 characters. Do not use 1234.',
+    passwordMismatch: 'The new passwords do not match.',
+    setupSecurity: 'Code 1234 only starts setup. It is not saved and cannot unlock the vault after it is created.',
+    unlockTitle: 'Unlock the vault',
+    unlockIntro: 'Enter the password you chose during setup. No username is required.',
+    password: 'Password',
+    unlockButton: 'Unlock',
+    wrongPassword: 'The vault could not be opened. Check the password or local data; ' +
+      'nothing was changed or deleted.',
+    settingsTitle: '.env file settings',
+    settingsIntro: 'Names, default values, and comments are loaded from the selected template. ' +
+      'Sensitive fields are hidden initially.',
+    securityNote: 'Only the ciphertext, salt, and initialization vector are stored locally. The key derived from ' +
+      'your password remains in memory only while the vault is unlocked.',
+    downloadWarning: 'The downloaded .env file contains plaintext values. Do not share it or add it to the repository.',
+    backupWarning: 'This vault lives on this computer. Keep secure copies of important keys outside the browser.',
+    save: 'Save changes',
+    download: 'Download .env',
+    addVariable: 'Add variable',
+    actionMenus: 'Action menus',
+    fileMenu: 'File',
+    editMenu: 'Edit',
+    vaultMenu: 'Vault',
+    indexTitle: 'Variable index',
+    unnamedVariable: 'Unnamed',
+    vaultSelectorLabel: 'Selected vault',
+    alias: 'Vault alias',
+    sourceFile: 'Template: {file}',
+    importTemplate: 'Load template',
+    templateImported: 'Template added. Save changes to encrypt it in local storage.',
+    templateLoadError: 'The selected template could not be read.',
+    templateFileTypeError: 'Choose a template file ending in .example, not a .env file.',
+    templateTooLarge: 'The template must be no larger than 1 MB.',
+    templateNoSettings: 'The template contains no valid KEY=VALUE variables.',
+    aliasRequired: 'Enter an alias for every vault.',
+    aliasDuplicate: 'Each vault must have a different alias.',
+    aliasTooLong: 'Aliases cannot exceed 100 characters.',
+    unnamedVault: 'Unnamed',
+    changePassword: 'Change password',
+    lock: 'Lock',
+    unsaved: 'There are unsaved changes.',
+    saved: 'Changes saved locally.',
+    saving: 'Saving…',
+    saveError: 'The local vault could not be saved. Check browser storage space and permissions.',
+    variablesTitle: 'Template variables',
+    customTitle: 'Additional variables',
+    customIntro: 'Add key/value pairs not defined in .env.example. They will be appended to the downloaded file.',
+    emptyCustom: 'There are no additional variables yet.',
+    variableName: 'Variable name',
+    variableValue: 'Value',
+    remove: 'Remove',
+    showValue: 'Show',
+    hideValue: 'Hide',
+    invalidName: 'Enter a valid variable name: letters, numbers, and underscores; it cannot start with a number.',
+    duplicateName: 'Variable names must be unique and cannot duplicate a template variable.',
+    invalidValue: 'Values must be a single line and cannot contain control characters.',
+    downloadIncomplete: '{count} values are empty. Some may be optional. Download the file anyway?',
+    downloadError: 'The .env file could not be prepared. Check additional variable names and values.',
+    passwordDialogTitle: 'Change vault password',
+    currentPassword: 'Current password',
+    updatePassword: 'Update password',
+    cancel: 'Cancel',
+    passwordChanged: 'Password updated. Use the new password the next time you unlock the vault.',
+    currentPasswordError: 'The current password is incorrect.',
+    passwordUpdatedError: 'The password could not be updated. The saved vault was not changed.',
+    startupError: 'Could not load .env.example or read the local vault. No data was changed.',
+    serviceWorkerError: 'Offline PWA setup failed. You can continue while this local server is running.',
+    install: 'Install',
+    installUnavailable: 'Use the browser menu and choose Install app or Add to Dock.',
+    discardChanges: 'There are unsaved changes. Discard them and lock the vault?',
+  }),
+});
+
+const app = document.getElementById('app');
+const notice = document.getElementById('notice');
+const languageButton = document.getElementById('language-button');
+const installButton = document.getElementById('install-button');
+const vaultSelector = document.getElementById('vault-selector');
+const vaultSelect = document.getElementById('vault-select');
+const templateFileInput = document.getElementById('template-file');
+
+if (!(app instanceof HTMLElement)
+  || !(notice instanceof HTMLElement)
+  || !(languageButton instanceof HTMLButtonElement)
+  || !(installButton instanceof HTMLButtonElement)
+  || !(vaultSelector instanceof HTMLElement)
+  || !(vaultSelect instanceof HTMLSelectElement)
+  || !(templateFileInput instanceof HTMLInputElement))
+  throw new Error('The environment manager page is incomplete.');
+
+const vaultSelectorElement = /** @type {HTMLElement} */ (vaultSelector);
+const vaultSelectElement = /** @type {HTMLSelectElement} */ (vaultSelect);
+const templateFileInputElement = /** @type {HTMLInputElement} */ (templateFileInput);
+
+/**
+ * @typedef {{ key: string, defaultValue: string, help: string }} TemplateSetting
+ * @typedef {{ version: 1, iterations: number, salt: string, iv: string, ciphertext: string }} VaultEnvelope
+ * @typedef {{ id: string, key: string, value: string }} CustomEntry
+ * @typedef {{
+ *   id: string,
+ *   alias: string,
+ *   sourceName: string,
+ *   isDefault: boolean,
+ *   template: string,
+ *   settings: Record<string, string>,
+ *   custom: CustomEntry[],
+ * }} EnvVault
+ * @typedef {{ schemaVersion: 2, vaults: EnvVault[], activeVaultId: string }} VaultData
+ * @typedef {{ settings: Record<string, string>, custom: CustomEntry[] }} LegacyVaultData
+ * @typedef {VaultData | LegacyVaultData} StoredVaultData
+ */
+
+const systemLocale = navigator.languages?.[0] ?? navigator.language;
+
+/** @type {'es' | 'en'} */
+let language = /^es(?:-|$)/i.test(systemLocale) ? 'es' : 'en';
+
+/** @type {TemplateSetting[]} */
+let templateSettings = [];
+
+/** @type {VaultData | null} */
+let vaultData = null;
+
+/** @type {CryptoKey | null} */
+let vaultKey = null;
+
+/** @type {VaultEnvelope | null} */
+let envelope = null;
+let dirty = false;
+let deferredInstallPrompt = null;
+
+/**
+ * @param {string} key
+ * @returns {string}
+ */
+function t(key) {
+  const copy = COPY[language];
+  return /** @type {Record<string, string>} */ (copy)[key] ?? key;
+}
+
+function updateStaticCopy() {
+  document.documentElement.lang = language === 'es' ? 'es-CR' : 'en';
+  document.title = `${t('appTitle')} · Env Manager`;
+  for (const element of document.querySelectorAll('[data-copy]')) {
+    const key = element.getAttribute('data-copy');
+    if (key)
+      element.textContent = t(key);
+  }
+
+  languageButton.textContent = language === 'es' ? 'English' : 'Español';
+  languageButton.setAttribute(
+    'aria-label',
+    language === 'es' ? 'Cambiar idioma a inglés' : 'Change language to Spanish',
+  );
+  installButton.textContent = t('install');
+  vaultSelectElement.setAttribute('aria-label', t('vaultSelectorLabel'));
+}
+
+/**
+ * @param {string} message
+ * @param {'info' | 'error'} [kind]
+ */
+function showNotice(message, kind = 'info') {
+  notice.textContent = message;
+  notice.dataset.kind = kind;
+  notice.hidden = message.length === 0;
+}
+
+/**
+ * @returns {EnvVault | null}
+ */
+function getActiveVault() {
+  const data = vaultData;
+  if (!data)
+    return null;
+
+  return data.vaults.find((vault) => vault.id === data.activeVaultId) ?? null;
+}
+
+function updateActiveTemplate() {
+  const activeVault = getActiveVault();
+  templateSettings = activeVault ? parseTemplate(activeVault.template) : [];
+}
+
+function refreshVaultSelector() {
+  if (!vaultData) {
+    vaultSelectorElement.hidden = true;
+    return;
+  }
+
+  vaultSelectElement.replaceChildren();
+  for (const vault of vaultData.vaults) {
+    const option = document.createElement('option');
+    option.value = vault.id;
+    option.textContent = vault.alias || t('unnamedVault');
+    vaultSelectElement.append(option);
+  }
+  vaultSelectElement.value = vaultData.activeVaultId;
+  vaultSelectorElement.hidden = false;
+}
+
+function markDirty() {
+  dirty = true;
+  const saveButton = app.querySelector('[data-action="save"]');
+  if (saveButton instanceof HTMLButtonElement)
+    saveButton.disabled = false;
+
+  const saveState = app.querySelector('[data-role="save-state"]');
+  if (saveState)
+    saveState.textContent = t('unsaved');
+}
+
+/**
+ * @param {string} labelText
+ * @param {'text' | 'password'} type
+ * @returns {{ wrapper: HTMLLabelElement, input: HTMLInputElement }}
+ */
+function makeAccessField(labelText, type) {
+  const wrapper = document.createElement('label');
+  wrapper.className = 'form-field';
+
+  const label = document.createElement('span');
+  label.textContent = labelText;
+
+  const input = document.createElement('input');
+  input.type = type;
+  input.autocomplete = 'off';
+  input.required = true;
+
+  wrapper.append(label, input);
+  return { wrapper, input };
+}
+
+/**
+ * @param {string} title
+ * @param {string} intro
+ * @param {{ label: string, type: 'text' | 'password' }[]} fields
+ * @param {string} buttonText
+ * @param {(values: string[]) => Promise<void>} submit
+ */
+function renderAccessPanel(title, intro, fields, buttonText, submit) {
+  app.replaceChildren();
+
+  const panel = document.createElement('section');
+  panel.className = 'panel access-panel';
+
+  const heading = document.createElement('h2');
+  heading.textContent = title;
+
+  const description = document.createElement('p');
+  description.className = 'panel-intro';
+  description.textContent = intro;
+
+  const form = document.createElement('form');
+  form.className = 'access-form';
+  form.autocomplete = 'off';
+
+  /** @type {HTMLInputElement[]} */
+  const inputs = [];
+  for (const field of fields) {
+    const { wrapper, input } = makeAccessField(field.label, field.type);
+    inputs.push(input);
+    form.append(wrapper);
+  }
+
+  const button = document.createElement('button');
+  button.className = 'button button-primary';
+  button.type = 'submit';
+  button.textContent = buttonText;
+  form.append(button);
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void submit(inputs.map((input) => input.value));
+  });
+
+  panel.append(heading, description, form);
+  app.append(panel);
+}
+
+function renderSetup() {
+  renderAccessPanel(
+    t('setupTitle'),
+    t('setupIntro'),
+    [
+      { label: t('initialPassword'), type: 'password' },
+      { label: t('newPassword'), type: 'password' },
+      { label: t('confirmPassword'), type: 'password' },
+    ],
+    t('setupButton'),
+    async ([initialPassword, newPassword, confirmation]) => {
+      showNotice('');
+      if (initialPassword !== INITIAL_PASSWORD) {
+        showNotice(t('setupCodeError'), 'error');
+        return;
+      }
+      if (newPassword.length < MIN_PASSWORD_LENGTH) {
+        showNotice(t('passwordShort'), 'error');
+        return;
+      }
+      if (newPassword !== confirmation) {
+        showNotice(t('passwordMismatch'), 'error');
+        return;
+      }
+
+      const data = createInitialVaultData(templateText);
+      try {
+        const created = await createVault(data, newPassword);
+        writeEnvelope(created.envelope);
+        envelope = created.envelope;
+        vaultKey = created.key;
+        vaultData = data;
+        updateActiveTemplate();
+        dirty = false;
+        showNotice('');
+        renderUnlocked();
+      } catch {
+        showNotice(t('saveError'), 'error');
+      }
+    },
+  );
+
+  const note = document.createElement('p');
+  note.className = 'security-note';
+  note.textContent = t('setupSecurity');
+  app.querySelector('.panel')?.append(note);
+}
+
+function renderUnlock() {
+  renderAccessPanel(
+    t('unlockTitle'),
+    t('unlockIntro'),
+    [{ label: t('password'), type: 'password' }],
+    t('unlockButton'),
+    async ([password]) => {
+      showNotice('');
+      if (!envelope) {
+        showNotice(t('startupError'), 'error');
+        return;
+      }
+
+      try {
+        const opened = await openVault(envelope, password);
+        const beforeMigration = JSON.stringify(opened.data);
+        vaultData = migrateVaultData(opened.data, templateText);
+        vaultKey = opened.key;
+        updateActiveTemplate();
+        dirty = JSON.stringify(vaultData) !== beforeMigration;
+        renderUnlocked();
+        if (dirty)
+          showNotice(t('unsaved'));
+      } catch {
+        showNotice(t('wrongPassword'), 'error');
+      }
+    },
+  );
+}
+
+/**
+ * @param {string} key
+ * @returns {boolean}
+ */
+function isSensitive(key) {
+  return /(PASSWORD|TOKEN|SECRET|_KEY$)/i.test(key);
+}
+
+/**
+ * @param {string} value
+ * @param {string} key
+ * @param {boolean} isSecret
+ * @returns {HTMLDivElement}
+ */
+function makeValueRow(value, key, isSecret) {
+  const row = document.createElement('div');
+  row.className = 'value-row';
+
+  const input = document.createElement('input');
+  input.className = 'env-input';
+  input.type = isSecret ? 'password' : 'text';
+  input.value = value;
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.dataset.fieldType = key.startsWith('custom:')
+    ? 'custom-value'
+    : 'setting';
+  if (key.startsWith('custom:')) {
+    input.dataset.customId = key.slice('custom:'.length);
+  } else {
+    input.dataset.settingKey = key;
+  }
+  row.append(input);
+
+  if (isSecret) {
+    const reveal = document.createElement('button');
+    reveal.className = 'reveal-button';
+    reveal.type = 'button';
+    reveal.textContent = t('showValue');
+    reveal.setAttribute('aria-label', t('showValue'));
+    reveal.setAttribute('aria-pressed', 'false');
+    reveal.addEventListener('click', () => {
+      const isHidden = input.type === 'password';
+      input.type = isHidden ? 'text' : 'password';
+      reveal.textContent = t(isHidden ? 'hideValue' : 'showValue');
+      reveal.setAttribute('aria-label', t(isHidden ? 'hideValue' : 'showValue'));
+      reveal.setAttribute('aria-pressed', String(isHidden));
+    });
+    row.append(reveal);
+  }
+
+  return row;
+}
+
+/**
+ * @param {TemplateSetting} setting
+ * @returns {HTMLDivElement}
+ */
+function makeTemplateField(setting) {
+  const card = document.createElement('article');
+  card.className = 'field-card';
+
+  const header = document.createElement('div');
+  header.className = 'field-header';
+
+  const key = document.createElement('label');
+  key.className = 'field-key';
+  key.htmlFor = `setting-${setting.key}`;
+  key.textContent = setting.key;
+  header.append(key);
+  card.append(header);
+
+  if (setting.help) {
+    const help = document.createElement('p');
+    help.className = 'field-help';
+    help.textContent = setting.help;
+    card.append(help);
+  }
+
+  const row = makeValueRow(
+    getActiveVault()?.settings[setting.key] ?? setting.defaultValue,
+    setting.key,
+    isSensitive(setting.key),
+  );
+  const input = row.querySelector('input');
+  if (input)
+    input.id = `setting-${setting.key}`;
+  card.append(row);
+
+  return card;
+}
+
+/**
+ * @param {{ id: string, key: string, value: string }} entry
+ * @returns {HTMLDivElement}
+ */
+function makeCustomField(entry) {
+  const row = document.createElement('div');
+  row.className = 'custom-entry';
+
+  const keyInput = document.createElement('input');
+  keyInput.className = 'custom-key';
+  keyInput.type = 'text';
+  keyInput.value = entry.key;
+  keyInput.autocomplete = 'off';
+  keyInput.spellcheck = false;
+  keyInput.setAttribute('aria-label', t('variableName'));
+  keyInput.dataset.fieldType = 'custom-key';
+  keyInput.dataset.customId = entry.id;
+
+  const value = makeValueRow(
+    entry.value,
+    `custom:${entry.id}`,
+    true,
+  );
+  const valueInput = value.querySelector('input');
+  if (valueInput) {
+    valueInput.id = `custom-value-${entry.id}`;
+    valueInput.setAttribute('aria-label', t('variableValue'));
+  }
+
+  const remove = document.createElement('button');
+  remove.className = 'remove-custom button-danger';
+  remove.type = 'button';
+  remove.textContent = t('remove');
+  remove.setAttribute('aria-label', `${t('remove')} ${entry.key}`);
+  remove.addEventListener('click', () => {
+    const activeVault = getActiveVault();
+    if (!activeVault)
+      return;
+
+    activeVault.custom = activeVault.custom.filter((item) => item.id !== entry.id);
+    markDirty();
+    renderUnlocked();
+  });
+
+  row.append(keyInput, value, remove);
+  return row;
+}
+
+function renderUnlocked() {
+  const activeVault = getActiveVault();
+  if (!vaultData || !activeVault)
+    return;
+
+  refreshVaultSelector();
+  app.replaceChildren();
+
+  const workspace = document.createElement('div');
+  workspace.className = 'workspace-layout';
+  const variableIndex = makeVariableIndex(activeVault);
+  const workspaceShell = document.createElement('div');
+  workspaceShell.className = 'workspace-shell';
+
+  const menuBar = document.createElement('nav');
+  menuBar.className = 'menu-bar';
+  menuBar.setAttribute('aria-label', t('actionMenus'));
+
+  const save = makeButton(t('save'), 'menu-item', 'save');
+  save.disabled = !dirty;
+  const download = makeButton(t('download'), 'menu-item', 'download');
+  const add = makeButton(t('addVariable'), 'menu-item', 'add');
+  const importTemplate = makeButton(t('importTemplate'), 'menu-item', 'import-template');
+  const changePassword = makeButton(t('changePassword'), 'menu-item', 'change-password');
+  const lock = makeButton(t('lock'), 'menu-item', 'lock');
+  menuBar.append(
+    makeActionMenu(t('fileMenu'), [save, download]),
+    makeActionMenu(t('editMenu'), [add, importTemplate]),
+    makeActionMenu(t('vaultMenu'), [changePassword, lock]),
+  );
+
+  const panel = document.createElement('section');
+  panel.className = 'panel settings-panel';
+
+  const heading = document.createElement('h2');
+  heading.textContent = t('settingsTitle');
+
+  const intro = document.createElement('p');
+  intro.className = 'panel-intro';
+  intro.textContent = t('settingsIntro');
+
+  const aliasField = document.createElement('label');
+  aliasField.className = 'form-field vault-alias-field';
+  const aliasLabel = document.createElement('span');
+  aliasLabel.textContent = t('alias');
+  const aliasInput = document.createElement('input');
+  aliasInput.type = 'text';
+  aliasInput.value = activeVault.alias;
+  aliasInput.maxLength = 100;
+  aliasInput.autocomplete = 'off';
+  aliasInput.dataset.fieldType = 'vault-alias';
+  aliasField.append(aliasLabel, aliasInput);
+
+  const source = document.createElement('p');
+  source.className = 'field-help template-source';
+  source.textContent = t('sourceFile').replace('{file}', activeVault.sourceName);
+
+  const security = document.createElement('p');
+  security.className = 'security-note';
+  security.textContent = t('securityNote');
+
+  const downloadWarning = document.createElement('p');
+  downloadWarning.className = 'security-note';
+  downloadWarning.textContent = t('downloadWarning');
+
+  const backupWarning = document.createElement('p');
+  backupWarning.className = 'security-note';
+  backupWarning.textContent = t('backupWarning');
+
+  const saveState = document.createElement('p');
+  saveState.className = 'save-state';
+  saveState.dataset.role = 'save-state';
+  saveState.textContent = dirty ? t('unsaved') : t('saved');
+
+  const templateTitle = document.createElement('h3');
+  templateTitle.className = 'subsection';
+  templateTitle.textContent = t('variablesTitle');
+
+  const fields = document.createElement('div');
+  fields.className = 'field-list';
+  for (const setting of templateSettings)
+    fields.append(makeTemplateField(setting));
+
+  const customTitle = document.createElement('h3');
+  customTitle.className = 'subsection';
+  customTitle.textContent = t('customTitle');
+
+  const customIntro = document.createElement('p');
+  customIntro.className = 'panel-intro';
+  customIntro.textContent = t('customIntro');
+
+  const customFields = document.createElement('div');
+  customFields.className = 'custom-fields';
+  if (activeVault.custom.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'field-help';
+    empty.textContent = t('emptyCustom');
+    customFields.append(empty);
+  } else {
+    for (const entry of activeVault.custom)
+      customFields.append(makeCustomField(entry));
+  }
+
+  panel.append(
+    heading,
+    intro,
+    aliasField,
+    source,
+    security,
+    downloadWarning,
+    backupWarning,
+    saveState,
+    templateTitle,
+    fields,
+    customTitle,
+    customIntro,
+    customFields,
+  );
+  workspace.append(variableIndex, panel);
+  workspaceShell.append(menuBar, workspace);
+  app.append(workspaceShell);
+  menuBar.addEventListener('click', (event) => {
+    if (!(event.target instanceof HTMLButtonElement))
+      return;
+
+    for (const menu of menuBar.querySelectorAll('details[open]'))
+      menu.open = false;
+  });
+  add.addEventListener('click', addCustomField);
+  importTemplate.addEventListener('click', () => templateFileInputElement.click());
+  save.addEventListener('click', () => void saveChanges());
+  download.addEventListener('click', () => void downloadEnvFile());
+  changePassword.addEventListener('click', openPasswordDialog);
+  lock.addEventListener('click', lockVault);
+}
+
+/**
+ * @param {string} text
+ * @param {string} className
+ * @param {string} action
+ * @returns {HTMLButtonElement}
+ */
+function makeButton(text, className, action) {
+  const button = document.createElement('button');
+  button.className = className;
+  button.type = 'button';
+  button.textContent = text;
+  button.dataset.action = action;
+  return button;
+}
+
+/**
+ * @param {EnvVault} activeVault
+ * @returns {HTMLElement}
+ */
+function makeVariableIndex(activeVault) {
+  const aside = document.createElement('aside');
+  aside.className = 'variable-index';
+
+  const heading = document.createElement('h2');
+  heading.textContent = t('indexTitle');
+
+  const navigation = document.createElement('nav');
+  navigation.setAttribute('aria-label', t('indexTitle'));
+
+  const templateList = document.createElement('ul');
+  templateList.className = 'index-list';
+  for (const setting of templateSettings) {
+    const item = document.createElement('li');
+    item.append(makeIndexButton(setting.key, `setting-${setting.key}`));
+    templateList.append(item);
+  }
+
+  navigation.append(templateList);
+  if (activeVault.custom.length > 0) {
+    const customHeading = document.createElement('h3');
+    customHeading.className = 'index-section-title';
+    customHeading.textContent = t('customTitle');
+
+    const customList = document.createElement('ul');
+    customList.className = 'index-list';
+    for (const entry of activeVault.custom) {
+      const button = makeIndexButton(
+        entry.key || t('unnamedVariable'),
+        `custom-value-${entry.id}`,
+      );
+      button.dataset.indexCustomId = entry.id;
+      const item = document.createElement('li');
+      item.append(button);
+      customList.append(item);
+    }
+
+    navigation.append(customHeading, customList);
+  }
+
+  aside.append(heading, navigation);
+  return aside;
+}
+
+/**
+ * @param {string} label
+ * @param {string} targetId
+ * @returns {HTMLButtonElement}
+ */
+function makeIndexButton(label, targetId) {
+  const button = makeButton(label, 'index-item', 'index');
+  button.addEventListener('click', () => {
+    for (const item of document.querySelectorAll('.index-item[aria-current="location"]'))
+      item.removeAttribute('aria-current');
+
+    button.setAttribute('aria-current', 'location');
+    const target = document.getElementById(targetId);
+    if (!(target instanceof HTMLElement))
+      return;
+
+    target.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      block: 'center',
+    });
+    if (target instanceof HTMLInputElement)
+      target.focus({ preventScroll: true });
+  });
+
+  return button;
+}
+
+/**
+ * @param {string} title
+ * @param {HTMLButtonElement[]} buttons
+ * @returns {HTMLDetailsElement}
+ */
+function makeActionMenu(title, buttons) {
+  const details = document.createElement('details');
+  details.className = 'action-menu';
+
+  const summary = document.createElement('summary');
+  summary.textContent = title;
+
+  const popup = document.createElement('div');
+  popup.className = 'action-menu-popup';
+  for (const button of buttons)
+    popup.append(button);
+
+  details.append(summary, popup);
+  details.addEventListener('toggle', () => {
+    if (!details.open)
+      return;
+
+    for (const menu of document.querySelectorAll('details.action-menu[open]')) {
+      if (menu !== details)
+        menu.open = false;
+    }
+  });
+
+  return details;
+}
+
+document.addEventListener('click', (event) => {
+  const target = event.target;
+  if (!(target instanceof Node))
+    return;
+
+  for (const menu of document.querySelectorAll('details.action-menu[open]')) {
+    if (!menu.contains(target))
+      menu.open = false;
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape')
+    return;
+
+  const menu = document.querySelector('details.action-menu[open]');
+  if (!(menu instanceof HTMLDetailsElement))
+    return;
+
+  menu.open = false;
+  menu.querySelector('summary')?.focus();
+});
+
+function addCustomField() {
+  const activeVault = getActiveVault();
+  if (!activeVault)
+    return;
+
+  const usedKeys = new Set([
+    ...templateSettings.map((setting) => setting.key),
+    ...activeVault.custom.map((entry) => entry.key),
+  ]);
+  let number = 1;
+  while (usedKeys.has(`CUSTOM_KEY_${number}`))
+    number += 1;
+
+  const entry = {
+    id: crypto.randomUUID(),
+    key: `CUSTOM_KEY_${number}`,
+    value: '',
+  };
+  activeVault.custom.push(entry);
+  markDirty();
+  renderUnlocked();
+  app.querySelector(`[data-custom-id="${entry.id}"].custom-key`)?.focus();
+}
+
+app.addEventListener('input', (event) => {
+  const input = event.target;
+  const activeVault = getActiveVault();
+  if (!(input instanceof HTMLInputElement) || !activeVault)
+    return;
+
+  const { fieldType, settingKey, customId } = input.dataset;
+  let changed = false;
+  if (fieldType === 'setting' && settingKey) {
+    activeVault.settings[settingKey] = input.value;
+    changed = true;
+  } else if (fieldType === 'custom-value' && customId) {
+    const entry = activeVault.custom.find((item) => item.id === customId);
+    if (entry) {
+      entry.value = input.value;
+      changed = true;
+    }
+  } else if (fieldType === 'custom-key' && customId) {
+    const entry = activeVault.custom.find((item) => item.id === customId);
+    if (entry) {
+      entry.key = input.value;
+      const indexItem = app.querySelector(`[data-index-custom-id="${customId}"]`);
+      if (indexItem)
+        indexItem.textContent = input.value || t('unnamedVariable');
+      changed = true;
+    }
+  } else if (fieldType === 'vault-alias') {
+    activeVault.alias = input.value;
+    refreshVaultSelector();
+    changed = true;
+  }
+
+  if (changed)
+    markDirty();
+});
+
+vaultSelectElement.addEventListener('change', () => {
+  const data = vaultData;
+  if (!data || !data.vaults.some((vault) => vault.id === vaultSelectElement.value))
+    return;
+
+  data.activeVaultId = vaultSelectElement.value;
+  updateActiveTemplate();
+  markDirty();
+  renderUnlocked();
+  showNotice('');
+});
+
+templateFileInputElement.addEventListener('change', () => {
+  const file = templateFileInputElement.files?.item(0);
+  const data = vaultData;
+  templateFileInputElement.value = '';
+  if (!file || !data)
+    return;
+  if (!file.name.toLowerCase().endsWith('.example')) {
+    showNotice(t('templateFileTypeError'), 'error');
+    return;
+  }
+  if (file.size > MAX_TEMPLATE_BYTES) {
+    showNotice(t('templateTooLarge'), 'error');
+    return;
+  }
+
+  void (async () => {
+    try {
+      const text = await file.text();
+      if (vaultData !== data)
+        return;
+      if (parseTemplate(text).length === 0) {
+        showNotice(t('templateNoSettings'), 'error');
+        return;
+      }
+
+      const fileAlias = file.name
+        .replace(/\.env\.example$/i, '')
+        .replace(/\.example$/i, '')
+        .replace(/\.env$/i, '')
+        .trim() || 'New vault';
+      const alias = uniqueAlias(parseAlias(text) ?? fileAlias, data.vaults);
+      const vault = createEnvVault(text, alias, file.name);
+      data.vaults.push(vault);
+      data.activeVaultId = vault.id;
+      updateActiveTemplate();
+      dirty = true;
+      renderUnlocked();
+      showNotice(t('templateImported'));
+    } catch {
+      showNotice(t('templateLoadError'), 'error');
+    }
+  })();
+});
+
+languageButton.addEventListener('click', () => {
+  language = language === 'es' ? 'en' : 'es';
+  updateStaticCopy();
+  if (vaultData) {
+    renderUnlocked();
+  } else {
+    renderCurrentAccess();
+  }
+});
+
+/**
+ * @param {VaultData} data
+ * @returns {string | null}
+ */
+function validateData(data) {
+  const aliases = new Set();
+  for (const vault of data.vaults) {
+    const alias = vault.alias.trim();
+    if (!alias)
+      return t('aliasRequired');
+    if (alias.length > 100)
+      return t('aliasTooLong');
+
+    const normalizedAlias = alias.toLowerCase();
+    if (aliases.has(normalizedAlias))
+      return t('aliasDuplicate');
+    aliases.add(normalizedAlias);
+
+    const keys = new Set(parseTemplate(vault.template).map((setting) => setting.key));
+    for (const entry of vault.custom) {
+      if (!KEY_PATTERN.test(entry.key))
+        return t('invalidName');
+      if (keys.has(entry.key))
+        return t('duplicateName');
+      keys.add(entry.key);
+      if (CONTROL_CHARACTERS.test(entry.value))
+        return t('invalidValue');
+    }
+
+    for (const value of Object.values(vault.settings)) {
+      if (CONTROL_CHARACTERS.test(value))
+        return t('invalidValue');
+    }
+  }
+
+  return null;
+}
+
+async function saveChanges() {
+  if (!vaultData || !vaultKey || !envelope)
+    return;
+
+  const validationError = validateData(vaultData);
+  if (validationError) {
+    showNotice(validationError, 'error');
+    return;
+  }
+
+  for (const vault of vaultData.vaults)
+    vault.alias = vault.alias.trim();
+
+  const saveButton = app.querySelector('[data-action="save"]');
+  if (saveButton instanceof HTMLButtonElement) {
+    saveButton.disabled = true;
+    saveButton.textContent = t('saving');
+  }
+  showNotice('');
+
+  try {
+    const snapshot = JSON.stringify(vaultData);
+    const updatedEnvelope = await sealVault(JSON.parse(snapshot), vaultKey, envelope);
+    writeEnvelope(updatedEnvelope);
+    envelope = updatedEnvelope;
+    dirty = JSON.stringify(vaultData) !== snapshot;
+    renderUnlocked();
+  } catch {
+    if (saveButton instanceof HTMLButtonElement) {
+      saveButton.disabled = false;
+      saveButton.textContent = t('save');
+    }
+    showNotice(t('saveError'), 'error');
+  }
+}
+
+async function downloadEnvFile() {
+  const activeVault = getActiveVault();
+  if (!vaultData || !activeVault)
+    return;
+
+  const validationError = validateData(vaultData);
+  if (validationError) {
+    showNotice(validationError, 'error');
+    return;
+  }
+
+  try {
+    if (dirty) {
+      await saveChanges();
+      if (dirty)
+        return;
+    }
+
+    const emptyCount = Object.values(activeVault.settings).filter((value) => value === '').length
+      + activeVault.custom.filter((entry) => entry.value === '').length;
+    if (emptyCount > 0 && !window.confirm(t('downloadIncomplete').replace('{count}', String(emptyCount))))
+      return;
+
+    const output = buildEnvFile(
+      activeVault.template,
+      activeVault.settings,
+      activeVault.custom,
+    );
+    const blob = new Blob([output], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = '.env';
+    anchor.hidden = true;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showNotice('');
+  } catch {
+    showNotice(t('downloadError'), 'error');
+  }
+}
+
+function openPasswordDialog() {
+  if (!vaultData || !envelope)
+    return;
+
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-labelledby', 'change-password-title');
+  const panel = document.createElement('div');
+  panel.className = 'dialog-panel';
+  const title = document.createElement('h2');
+  title.id = 'change-password-title';
+  title.textContent = t('passwordDialogTitle');
+  const error = document.createElement('p');
+  error.className = 'notice';
+  error.setAttribute('role', 'alert');
+  error.setAttribute('aria-live', 'assertive');
+  error.hidden = true;
+  const form = document.createElement('form');
+  form.className = 'access-form';
+  form.autocomplete = 'off';
+
+  const current = makeAccessField(t('currentPassword'), 'password');
+  const next = makeAccessField(t('newPassword'), 'password');
+  const confirmation = makeAccessField(t('confirmPassword'), 'password');
+  form.append(current.wrapper, next.wrapper, confirmation.wrapper);
+
+  const actions = document.createElement('div');
+  actions.className = 'dialog-actions';
+  const cancel = makeButton(t('cancel'), 'button', 'cancel-password');
+  const update = makeButton(t('updatePassword'), 'button button-primary', 'update-password');
+  update.type = 'submit';
+  actions.append(cancel, update);
+  form.append(actions);
+
+  cancel.addEventListener('click', () => dialog.close());
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    update.disabled = true;
+    void updatePassword(
+      current.input.value,
+      next.input.value,
+      confirmation.input.value,
+      dialog,
+      error,
+    ).finally(() => {
+      if (dialog.open)
+        update.disabled = false;
+    });
+  });
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog)
+      dialog.close();
+  });
+  panel.append(title, error, form);
+  dialog.append(panel);
+  app.append(dialog);
+  dialog.showModal();
+  current.input.focus();
+  showNotice('');
+}
+
+/**
+ * @param {string} currentPassword
+ * @param {string} nextPassword
+ * @param {string} confirmation
+ * @param {HTMLDialogElement} dialog
+ * @param {HTMLParagraphElement} error
+ */
+async function updatePassword(currentPassword, nextPassword, confirmation, dialog, error) {
+  if (!vaultData || !envelope)
+    return;
+  if (nextPassword.length < MIN_PASSWORD_LENGTH) {
+    error.textContent = t('passwordShort');
+    error.hidden = false;
+    return;
+  }
+  if (nextPassword !== confirmation) {
+    error.textContent = t('passwordMismatch');
+    error.hidden = false;
+    return;
+  }
+
+  try {
+    await openVault(envelope, currentPassword);
+  } catch {
+    error.textContent = t('currentPasswordError');
+    error.hidden = false;
+    return;
+  }
+
+  try {
+    showNotice('');
+    const created = await createVault(vaultData, nextPassword);
+    writeEnvelope(created.envelope);
+    envelope = created.envelope;
+    vaultKey = created.key;
+    dirty = false;
+    dialog.close();
+    dialog.remove();
+    renderUnlocked();
+    showNotice(t('passwordChanged'));
+  } catch {
+    error.textContent = t('passwordUpdatedError');
+    error.hidden = false;
+  }
+}
+
+function lockVault() {
+  if (dirty && !window.confirm(t('discardChanges')))
+    return;
+
+  vaultData = null;
+  vaultKey = null;
+  dirty = false;
+  showNotice('');
+  renderCurrentAccess();
+}
+
+function renderCurrentAccess() {
+  refreshVaultSelector();
+  if (envelope) {
+    renderUnlock();
+  } else {
+    renderSetup();
+  }
+}
+
+window.addEventListener('beforeunload', (event) => {
+  if (!dirty)
+    return;
+
+  event.preventDefault();
+  event.returnValue = '';
+});
+
+/** @type {string} */
+let templateText = '';
+
+async function registerServiceWorker() {
+  if (!('serviceWorker' in navigator))
+    throw new Error('Service workers are unavailable.');
+
+  await navigator.serviceWorker.register('./sw.js');
+}
+
+async function start() {
+  updateStaticCopy();
+  try {
+    const response = await fetch('./env.example', { cache: 'no-store' });
+    if (!response.ok)
+      throw new Error(`Could not load the environment template (${response.status}).`);
+
+    templateText = await response.text();
+    templateSettings = parseTemplate(templateText);
+    if (templateSettings.length === 0)
+      throw new Error('The environment template has no settings.');
+
+    envelope = readEnvelope();
+    renderCurrentAccess();
+  } catch {
+    showNotice(t('startupError'), 'error');
+    return;
+  }
+
+  try {
+    await registerServiceWorker();
+  } catch {
+    showNotice(t('serviceWorkerError'), 'error');
+  }
+}
+
+installButton.addEventListener('click', async () => {
+  if (!deferredInstallPrompt) {
+    showNotice(t('installUnavailable'));
+    return;
+  }
+
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt = null;
+  installButton.hidden = true;
+});
+
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  installButton.hidden = false;
+});
+
+window.addEventListener('appinstalled', () => {
+  installButton.hidden = true;
+  deferredInstallPrompt = null;
+});
+
+void start();

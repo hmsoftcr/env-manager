@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f4f5">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#15181b">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; base-uri 'none'; form-action 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; manifest-src 'self'"
+    >
+    <meta name="referrer" content="no-referrer">
+    <title>Env Manager · Environment variables</title>
+    <link rel="icon" href="./icon.svg" type="image/svg+xml">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="stylesheet" href="./app.css">
+    <script type="module" src="./app.mjs"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Env Manager">
+        <span class="brand-mark" aria-hidden="true">EM</span>
+        <span class="brand-name">Env Manager</span>
+      </a>
+      <div id="vault-selector" class="vault-switcher" hidden>
+        <label class="visually-hidden" for="vault-select" data-copy="vaultSelectorLabel"></label>
+        <select id="vault-select"></select>
+      </div>
+      <div class="topbar-actions">
+        <button id="language-button" class="button button-quiet" type="button">English</button>
+        <button id="install-button" class="button button-secondary" type="button" hidden>Instalar</button>
+      </div>
+    </header>
+    <input id="template-file" type="file" accept=".example" hidden>
+    <main class="page">
+      <section class="page-heading">
+        <p class="eyebrow" data-copy="eyebrow"></p>
+        <h1 data-copy="appTitle"></h1>
+        <p class="lede" data-copy="intro"></p>
+      </section>
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+      <div id="app" class="app-panel" aria-live="polite"></div>
+      <footer class="footer-note">
+        <p data-copy="footer"></p>
+      </footer>
+    </main>
+  </body>
+</html>

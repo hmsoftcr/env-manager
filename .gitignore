@@ -1,0 +1,14 @@
+# Local environment files and secrets
+.env
+.env.*
+!.env.example
+*.env
+*.env.*
+!env.example
+
+# Local tooling and generated files
+.DS_Store
+__pycache__/
+*.py[cod]
+node_modules/
+*.log
