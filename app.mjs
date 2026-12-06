@@ -1650,8 +1650,7 @@ async function exportEncryptedBackup() {
   const anchor = document.createElement('a');
   anchor.href = url;
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const hostname = location.hostname.toLowerCase().replace(/[^a-z0-9.-]/g, '-') || 'local';
-  anchor.download = `env-manager-backup-${timestamp}-${hostname}.json`;
+  anchor.download = `env-manager-backup-${timestamp}.json`;
   anchor.hidden = true;
   document.body.append(anchor);
   anchor.click();

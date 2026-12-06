@@ -24,8 +24,7 @@ ciphertext.
 7. Use **Vault > Export encrypted backup** to download every saved template and value as an encrypted JSON file
    (**Ctrl/Cmd+Shift+S**). To restore it, open or set up the app, choose **Vault > Import encrypted backup**, select
    the file, and enter the password used when that backup was created. Confirming replaces all vaults in this browser;
-   the backup password becomes the restored vault password. The filename includes a sortable UTC timestamp and the
-   app's hostname; browsers do not expose the computer's hostname.
+   the backup password becomes the restored vault password. The filename includes a sortable UTC timestamp.
 
 Use **Ctrl/Cmd+O** to load a template from the keyboard. On macOS, use **Command** instead of **Ctrl** for these
 shortcuts.
