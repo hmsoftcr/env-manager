@@ -13,8 +13,8 @@ import { parseAlias, parseTemplate } from './env-data.mjs';
  *   settings: Record<string, string>,
  *   custom: CustomEntry[],
  * }} EnvVault
- * @typedef {{ schemaVersion: 2, vaults: EnvVault[], activeVaultId: string }} VaultData
- * @typedef {{ settings: Record<string, string>, custom: CustomEntry[] }} LegacyVaultData
+ * @typedef {{ schemaVersion: 2, vaults: EnvVault[], activeVaultId: string, counter?: number }} VaultData
+ * @typedef {{ settings: Record<string, string>, custom: CustomEntry[], counter?: number }} LegacyVaultData
  * @typedef {VaultData | LegacyVaultData} StoredVaultData
  */
 
@@ -73,7 +73,7 @@ export function migrateVaultData(stored, currentDefaultTemplate) {
       ? stored.activeVaultId
       : vaults[0].id;
 
-    return { schemaVersion: 2, vaults, activeVaultId };
+    return withCounter({ schemaVersion: 2, vaults, activeVaultId }, stored.counter);
   }
 
   const data = createInitialVaultData(currentDefaultTemplate);
@@ -81,6 +81,19 @@ export function migrateVaultData(stored, currentDefaultTemplate) {
   legacyVault.settings = { ...legacyVault.settings, ...stored.settings };
   legacyVault.custom = [...stored.custom];
   data.vaults[0] = mergeVaultTemplate(legacyVault, currentDefaultTemplate);
+
+  return withCounter(data, stored.counter);
+}
+
+/**
+ * Keeps the save counter (see vault.mjs) through a migration; vaults without one stay without one.
+ * @param {VaultData} data
+ * @param {number | undefined} counter
+ * @returns {VaultData}
+ */
+function withCounter(data, counter) {
+  if (counter !== undefined)
+    data.counter = counter;
 
   return data;
 }

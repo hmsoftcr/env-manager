@@ -3,10 +3,17 @@
 import { buildEnvFile, parseAlias, parseTemplate } from './env-data.mjs';
 import {
   createVault,
+  dataCounter,
+  isAcceptablePassword,
   isVaultEnvelope,
   openVault,
+  raiseCounterFloor,
+  readCounterFloor,
   readEnvelope,
+  readPreviousEnvelope,
+  RollbackError,
   sealVault,
+  stashPreviousEnvelope,
   writeEnvelope,
 } from './vault.mjs';
 import {
@@ -30,7 +37,6 @@ import {
 } from './sync.mjs';
 
 const INITIAL_PASSWORD = '1234';
-const MIN_PASSWORD_LENGTH = 12;
 const MAX_TEMPLATE_BYTES = 1024 * 1024;
 const AUTOSAVE_INTERVAL_MS = 5 * 60 * 1000;
 const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -70,6 +76,11 @@ const COPY = Object.freeze({
     unlockIntro: 'Ingrese la contraseña que eligió al configurarla. No se requiere nombre de usuario.',
     password: 'Contraseña',
     unlockButton: 'Desbloquear',
+    rollbackDetected: 'La copia guardada es más antigua que una versión que este equipo ya había abierto. ' +
+      'Es posible que la sincronización haya devuelto una copia vieja. No se modificó nada: ' +
+      'restaure una copia de seguridad o abra la bóveda en otro equipo.',
+    rollbackRecovered: 'La copia sincronizada era más antigua que la de este equipo y se descartó. ' +
+      'Se recuperó la versión anterior de este equipo; revise sus datos.',
     wrongPassword: 'No se pudo abrir la bóveda. Revise la contraseña o los datos locales; ' +
       'no se modificó ni se borró nada.',
     settingsTitle: 'Configuración del archivo .env',
@@ -224,6 +235,11 @@ const COPY = Object.freeze({
     unlockIntro: 'Enter the password you chose during setup. No username is required.',
     password: 'Password',
     unlockButton: 'Unlock',
+    rollbackDetected: 'The saved copy is older than a version this device had already opened. ' +
+      'Sync may have served an old copy. Nothing was changed: restore a backup or open the vault on ' +
+      'another device.',
+    rollbackRecovered: 'The synced copy was older than this device\'s copy and was discarded. ' +
+      'This device\'s previous version was recovered; review your data.',
     wrongPassword: 'The vault could not be opened. Check the password or local data; ' +
       'nothing was changed or deleted.',
     settingsTitle: '.env file settings',
@@ -391,7 +407,7 @@ const syncSettingsButtonElement = /** @type {HTMLButtonElement} */ (syncSettings
  *   settings: Record<string, string>,
  *   custom: CustomEntry[],
  * }} EnvVault
- * @typedef {{ schemaVersion: 2, vaults: EnvVault[], activeVaultId: string }} VaultData
+ * @typedef {{ schemaVersion: 2, vaults: EnvVault[], activeVaultId: string, counter?: number }} VaultData
  * @typedef {{ settings: Record<string, string>, custom: CustomEntry[] }} LegacyVaultData
  * @typedef {VaultData | LegacyVaultData} StoredVaultData
  */
@@ -588,7 +604,7 @@ function renderSetup() {
         showNotice(t('setupCodeError'), 'error');
         return;
       }
-      if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      if (!isAcceptablePassword(newPassword)) {
         showNotice(t('passwordShort'), 'error');
         return;
       }
@@ -598,9 +614,11 @@ function renderSetup() {
       }
 
       const data = createInitialVaultData(templateText);
+      data.counter = 1;
       try {
         const created = await createVault(data, newPassword);
         writeEnvelope(created.envelope);
+        raiseCounterFloor(1);
         envelope = created.envelope;
         vaultKey = created.key;
         vaultData = data;
@@ -728,15 +746,45 @@ function renderUnlock() {
       }
 
       try {
-        const opened = await openVault(envelope, password);
+        /** @type {Awaited<ReturnType<typeof openVault>>} */
+        let opened;
+        let recovered = false;
+        try {
+          opened = await openVault(envelope, password, readCounterFloor());
+        } catch (error) {
+          if (!(error instanceof RollbackError))
+            throw error;
+
+          // The saved copy is older than one this device already had (a rolled-back sync copy replaced it).
+          // Go back to the copy that was replaced, if it is still here and current.
+          const previous = readPreviousEnvelope();
+          if (!previous) {
+            showNotice(t('rollbackDetected'), 'error');
+            return;
+          }
+          try {
+            opened = await openVault(previous, password, readCounterFloor());
+          } catch {
+            showNotice(t('rollbackDetected'), 'error');
+            return;
+          }
+          writeEnvelope(previous);
+          envelope = previous;
+          recovered = true;
+        }
+        raiseCounterFloor(dataCounter(opened.data));
         const beforeMigration = JSON.stringify(opened.data);
         vaultData = migrateVaultData(opened.data, templateText);
         vaultKey = opened.key;
         updateActiveTemplate();
         dirty = JSON.stringify(vaultData) !== beforeMigration;
         renderUnlocked();
-        if (dirty)
+        if (recovered)
+          showNotice(t('rollbackRecovered'), 'error');
+        else if (dirty)
           showNotice(t('unsaved'));
+        if (recovered)
+          syncInBackground();
       } catch {
         showNotice(t('wrongPassword'), 'error');
       }
@@ -1759,9 +1807,11 @@ async function saveChanges() {
   let savedLocally = false;
   savePromise = (async () => {
     try {
+      vaultData.counter = dataCounter(vaultData) + 1;
       const snapshot = JSON.stringify(vaultData);
       const updatedEnvelope = await sealVault(JSON.parse(snapshot), vaultKey, envelope);
       writeEnvelope(updatedEnvelope);
+      raiseCounterFloor(dataCounter(JSON.parse(snapshot)));
       envelope = updatedEnvelope;
       dirty = JSON.stringify(vaultData) !== snapshot;
       renderUnlocked();
@@ -1888,6 +1938,7 @@ function adoptRemoteEnvelope(config, remote, hash, expectedLocalEnvelope) {
     || activeConfig.apiKey !== config.apiKey)
     return 'deferred';
 
+  stashPreviousEnvelope(envelope);
   writeEnvelope(remote.envelope);
   envelope = remote.envelope;
   if (!saveSyncState(config, remote.revision, hash))
@@ -2151,6 +2202,7 @@ async function resolveSyncConflict(choice, dialog, error) {
         || activeConfig.endpoint !== config.endpoint
         || activeConfig.apiKey !== config.apiKey)
         throw new Error('Sync settings changed.');
+      stashPreviousEnvelope(envelope);
       writeEnvelope(conflict.remote.envelope);
       envelope = conflict.remote.envelope;
       if (!saveSyncState(config, conflict.remote.revision, hash))
@@ -2411,6 +2463,8 @@ async function restoreEncryptedBackup(backupEnvelope, password, dialog, error) {
     return;
 
   const restoredData = migrateVaultData(opened.data, templateText);
+  // A restored copy must count as newer than anything this device has seen, so other devices accept it.
+  restoredData.counter = Math.max(dataCounter(restoredData), readCounterFloor()) + 1;
   const validationError = validateData(restoredData);
   if (validationError) {
     error.textContent = validationError;
@@ -2426,6 +2480,7 @@ async function restoreEncryptedBackup(backupEnvelope, password, dialog, error) {
   try {
     restoredEnvelope = await sealVault(restoredData, opened.key, backupEnvelope);
     writeEnvelope(restoredEnvelope);
+    raiseCounterFloor(dataCounter(restoredData));
   } catch {
     showNotice(t('backupImportError'), 'error');
     return;
@@ -2450,7 +2505,7 @@ async function restoreEncryptedBackup(backupEnvelope, password, dialog, error) {
 async function updatePassword(currentPassword, nextPassword, confirmation, dialog, error) {
   if (!vaultData || !envelope)
     return;
-  if (nextPassword.length < MIN_PASSWORD_LENGTH) {
+  if (!isAcceptablePassword(nextPassword)) {
     error.textContent = t('passwordShort');
     error.hidden = false;
     return;
@@ -2471,8 +2526,10 @@ async function updatePassword(currentPassword, nextPassword, confirmation, dialo
 
   try {
     showNotice('');
+    vaultData.counter = dataCounter(vaultData) + 1;
     const created = await createVault(vaultData, nextPassword);
     writeEnvelope(created.envelope);
+    raiseCounterFloor(dataCounter(vaultData));
     envelope = created.envelope;
     vaultKey = created.key;
     dirty = false;

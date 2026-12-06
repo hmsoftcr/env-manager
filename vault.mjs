@@ -1,6 +1,9 @@
 // @ts-check
 
 const STORAGE_KEY = 'env-manager-vault-v1';
+const PREVIOUS_KEY = 'env-manager-vault-previous-v1';
+const COUNTER_FLOOR_KEY = 'env-manager-counter-floor-v1';
+export const MIN_PASSWORD_LENGTH = 12;
 const ITERATIONS = 600_000;
 const AAD = new TextEncoder().encode('env-manager:v1');
 const ENCODER = new TextEncoder();
@@ -11,7 +14,7 @@ const DECODER = new TextDecoder();
  * @typedef {{ key: CryptoKey, envelope: VaultEnvelope }} CreatedVault
  * @typedef {{ key: CryptoKey, data: VaultData }} OpenVault
  * @typedef {{ id: string, key: string, value: string }} CustomEntry
- * @typedef {{ settings: Record<string, string>, custom: CustomEntry[] }} LegacyVaultData
+ * @typedef {{ settings: Record<string, string>, custom: CustomEntry[], counter?: number }} LegacyVaultData
  * @typedef {{
  *   id: string,
  *   alias: string,
@@ -21,9 +24,90 @@ const DECODER = new TextDecoder();
  *   settings: Record<string, string>,
  *   custom: CustomEntry[],
  * }} EnvVault
- * @typedef {{ schemaVersion: 2, vaults: EnvVault[], activeVaultId: string }} VaultCollection
+ * @typedef {{ schemaVersion: 2, vaults: EnvVault[], activeVaultId: string, counter?: number }} VaultCollection
  * @typedef {LegacyVaultData | VaultCollection} VaultData
  */
+
+/**
+ * Thrown when a vault opens but carries an older save counter than this device has already seen,
+ * which means an old copy was served in place of the latest one.
+ */
+export class RollbackError extends Error {
+  constructor() {
+    super('The vault is older than a version this device has already seen.');
+    this.name = 'RollbackError';
+  }
+}
+
+/**
+ * Passwords are compared as NFKC-normalized text so the same visible password gives the same key on
+ * every keyboard and operating system.
+ * @param {string} password
+ * @returns {string}
+ */
+function normalizePassword(password) {
+  return password.normalize('NFKC');
+}
+
+/**
+ * @param {string} password
+ * @returns {boolean}
+ */
+export function isAcceptablePassword(password) {
+  return [...normalizePassword(password)].length >= MIN_PASSWORD_LENGTH;
+}
+
+/**
+ * The save counter stored inside the encrypted data; vaults saved before it existed count as 0.
+ * @param {VaultData} data
+ * @returns {number}
+ */
+export function dataCounter(data) {
+  const counter = /** @type {{ counter?: unknown }} */ (data).counter;
+  return typeof counter === 'number' && Number.isSafeInteger(counter) && counter >= 0 ? counter : 0;
+}
+
+/**
+ * The highest save counter this device has written or opened.
+ * @returns {number}
+ */
+export function readCounterFloor() {
+  const value = Number(localStorage.getItem(COUNTER_FLOOR_KEY));
+  return Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
+/**
+ * @param {number} counter
+ */
+export function raiseCounterFloor(counter) {
+  if (counter > readCounterFloor())
+    localStorage.setItem(COUNTER_FLOOR_KEY, String(counter));
+}
+
+/**
+ * Keeps the copy that a remote vault is about to replace, so a rolled-back remote can be undone.
+ * @param {VaultEnvelope | null} envelope
+ */
+export function stashPreviousEnvelope(envelope) {
+  if (envelope)
+    localStorage.setItem(PREVIOUS_KEY, JSON.stringify(envelope));
+}
+
+/**
+ * @returns {VaultEnvelope | null}
+ */
+export function readPreviousEnvelope() {
+  const stored = localStorage.getItem(PREVIOUS_KEY);
+  if (stored === null)
+    return null;
+
+  try {
+    const envelope = /** @type {unknown} */ (JSON.parse(stored));
+    return isVaultEnvelope(envelope) ? envelope : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Creates a new encrypted vault and its in-memory encryption key.
@@ -32,8 +116,11 @@ const DECODER = new TextDecoder();
  * @returns {Promise<CreatedVault>}
  */
 export async function createVault(data, password) {
+  if (!isAcceptablePassword(password))
+    throw new Error(`The password must have at least ${MIN_PASSWORD_LENGTH} characters.`);
+
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  const key = await deriveKey(password, salt);
+  const key = await deriveKey(normalizePassword(password), salt);
 
   return {
     key,
@@ -70,12 +157,15 @@ export async function sealVault(data, key, saltOrEnvelope) {
 }
 
 /**
- * Opens and authenticates a saved vault using the supplied password.
+ * Opens and authenticates a saved vault using the supplied password. Vaults created before passwords were
+ * normalized are opened with the raw password as a fallback. A vault whose save counter is below
+ * `minimumCounter` is refused with a RollbackError.
  * @param {VaultEnvelope} envelope
  * @param {string} password
+ * @param {number} [minimumCounter]
  * @returns {Promise<OpenVault>}
  */
-export async function openVault(envelope, password) {
+export async function openVault(envelope, password, minimumCounter = 0) {
   if (!isVaultEnvelope(envelope))
     throw new Error('Invalid vault format.');
   if (envelope.version !== 1 || envelope.iterations !== ITERATIONS)
@@ -86,18 +176,37 @@ export async function openVault(envelope, password) {
   if (salt.length !== 16 || iv.length !== 12)
     throw new Error('Invalid vault format.');
 
-  const key = await deriveKey(password, salt);
-  const plaintext = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv, additionalData: AAD },
-    key,
-    fromBase64(envelope.ciphertext),
-  );
-  const data = /** @type {VaultData} */ (JSON.parse(DECODER.decode(plaintext)));
+  const ciphertext = fromBase64(envelope.ciphertext);
+  const normalized = normalizePassword(password);
+  const candidates = normalized === password ? [password] : [normalized, password];
 
-  if (!isVaultData(data))
-    throw new Error('Invalid vault data.');
+  /** @type {unknown} */
+  let failure = new Error('The vault could not be decrypted.');
+  for (const candidate of candidates) {
+    const key = await deriveKey(candidate, salt);
+    /** @type {ArrayBuffer} */
+    let plaintext;
+    try {
+      plaintext = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv, additionalData: AAD },
+        key,
+        ciphertext,
+      );
+    } catch (error) {
+      failure = error;
+      continue;
+    }
 
-  return { key, data };
+    const data = /** @type {VaultData} */ (JSON.parse(DECODER.decode(plaintext)));
+    if (!isVaultData(data))
+      throw new Error('Invalid vault data.');
+    if (dataCounter(data) < minimumCounter)
+      throw new RollbackError();
+
+    return { key, data };
+  }
+
+  throw failure;
 }
 
 /**
@@ -163,6 +272,10 @@ function isVaultData(value) {
     return false;
 
   const data = /** @type {Record<string, unknown>} */ (value);
+  if (data.counter !== undefined
+    && !(typeof data.counter === 'number' && Number.isSafeInteger(data.counter) && data.counter >= 0))
+    return false;
+
   if (data.schemaVersion === 2) {
     if (!Array.isArray(data.vaults) || data.vaults.length === 0)
       return false;

@@ -77,3 +77,15 @@ test('updates a template while preserving values and moving removed variables to
   );
   assert.equal(updated.template, 'KEEP=new-default\nADD=new\n');
 });
+
+test('keeps the save counter through a migration and adds none when there was none', () => {
+  const template = '# Alias: Default\nDB_PASSWORD=\n';
+  const legacy = { settings: {}, custom: [] };
+
+  assert.equal('counter' in migrateVaultData(legacy, template), false);
+  assert.equal(migrateVaultData({ ...legacy, counter: 4 }, template).counter, 4);
+
+  const current = createInitialVaultData(template);
+  assert.equal('counter' in migrateVaultData(current, template), false);
+  assert.equal(migrateVaultData({ ...current, counter: 9 }, template).counter, 9);
+});

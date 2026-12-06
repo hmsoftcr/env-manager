@@ -40,6 +40,10 @@ preferred language (Spanish or English); use the language button to switch for t
 Templates and values are stored together, encrypted with the same password, in browser-local storage. Imported files are
 read locally by the browser. The vault uses PBKDF2-SHA-256 (600,000 iterations) to derive an AES-256-GCM key. The
 password is not stored; if it is lost or browser storage is cleared, the vault cannot be recovered.
+Passwords are normalized (Unicode NFKC) before use, so the same visible password works on every device, and a vault
+needs a password of at least 12 characters. Each save stores a counter inside the encrypted data. A device remembers the
+highest counter it has seen and refuses to open an older copy (for example, an old copy replayed by the sync service);
+it then restores the copy the sync replaced, if that is still on the device. Restoring a backup counts as a new save.
 Encrypted backups use the same format and password as the vault when exported. Changing the vault password later does
 not change previously exported backups, so keep each backup's password protected and up to date.
 

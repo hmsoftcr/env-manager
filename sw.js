@@ -1,4 +1,4 @@
-const CACHE_NAME = 'env-manager-v5';
+const CACHE_NAME = 'env-manager-v6';
 const APP_ASSETS = [
   './',
   './index.html',
