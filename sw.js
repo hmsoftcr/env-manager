@@ -1,4 +1,4 @@
-const CACHE_NAME = 'env-manager-v2';
+const CACHE_NAME = 'env-manager-v4';
 const APP_ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const APP_ASSETS = [
   './env-data.mjs',
   './vault-data.mjs',
   './vault.mjs',
+  './sync.mjs',
   './manifest.webmanifest',
   './icon.svg',
   './env.example',

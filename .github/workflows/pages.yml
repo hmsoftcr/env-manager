@@ -28,7 +28,7 @@ jobs:
       - name: Prepare site
         run: |
           mkdir _site
-          cp index.html app.css app.mjs env-data.mjs vault-data.mjs vault.mjs manifest.webmanifest icon.svg sw.js env.example _site/
+          cp index.html app.css app.mjs env-data.mjs vault-data.mjs vault.mjs sync.mjs manifest.webmanifest icon.svg sw.js env.example _site/
       - name: Upload site
         uses: actions/upload-pages-artifact@v5
         with:

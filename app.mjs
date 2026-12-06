@@ -16,6 +16,18 @@ import {
   migrateVaultData,
   uniqueAlias,
 } from './vault-data.mjs';
+import {
+  decideSyncAction,
+  disableSync,
+  fetchRemoteVault,
+  hashVaultEnvelope,
+  putRemoteVault,
+  readSyncConfig,
+  saveSyncConfig,
+  saveSyncState,
+  SyncConflictError,
+  validateSyncSettings,
+} from './sync.mjs';
 
 const INITIAL_PASSWORD = '1234';
 const MIN_PASSWORD_LENGTH = 12;
@@ -29,8 +41,8 @@ const COPY = Object.freeze({
     appTitle: 'Variables de entorno',
     intro: 'Prepare archivos .env desde plantillas locales. ' +
       'Los valores y las plantillas se cifran en este navegador.',
-    footer: 'No se envían datos a servicios externos. La bóveda cifrada solo se guarda en este navegador; ' +
-      'si olvida la contraseña, no se puede recuperar.',
+    footer: 'La bóveda cifrada se guarda en este navegador. Solo se envía a un servicio externo si configura ' +
+      'la sincronización opcional; si olvida la contraseña, no se puede recuperar.',
     firstRunTitle: 'Comience con una bóveda',
     firstRunIntro: 'Restaure una copia cifrada con su contraseña actual, que seguirá siendo la contraseña de la ' +
       'bóveda, o cree una bóveda nueva con una contraseña nueva.',
@@ -61,8 +73,7 @@ const COPY = Object.freeze({
       'de su contraseña solo permanece en memoria mientras la bóveda está desbloqueada.',
     downloadWarning: 'El archivo .env descargado contiene los valores en texto claro. ' +
       'No lo comparta ni lo agregue al repositorio.',
-    backupWarning: 'Esta bóveda reside en este equipo. Mantenga copias seguras de las claves importantes fuera ' +
-      'del navegador.',
+    backupWarning: 'Esta bóveda reside en este equipo salvo que configure la sincronización opcional.',
     save: 'Guardar cambios',
     download: 'Descargar .env',
     exportBackup: 'Exportar copia cifrada',
@@ -114,6 +125,33 @@ const COPY = Object.freeze({
     unnamedVault: 'Sin alias',
     changePassword: 'Cambiar contraseña',
     lock: 'Bloquear',
+    syncSettings: 'Sincronización',
+    syncTitle: 'Sincronización cifrada opcional',
+    syncIntro: 'Configure su propio Cloudflare Worker. Solo se envía la bóveda cifrada; la contraseña nunca se envía.',
+    syncEndpoint: 'URL de su Worker',
+    syncApiKey: 'Clave API',
+    syncKeyPlaceholder: 'Deje en blanco para conservar la clave de esta URL',
+    syncSecurity: 'La clave API se guarda en este navegador y autoriza a leer o reemplazar la copia cifrada. ' +
+      'Use HTTPS y no comparta la clave.',
+    syncSave: 'Guardar y sincronizar',
+    syncDisable: 'Desactivar sincronización',
+    syncCancel: 'Cancelar',
+    syncConfigError: 'Introduzca una URL HTTPS válida y una clave API de al menos 32 caracteres.',
+    syncSettingsInvalid: 'La configuración de sincronización guardada no es válida. Vuelva a configurarla.',
+    syncDisabled: 'Sincronización desactivada. La bóveda sigue guardada localmente.',
+    syncReady: 'Sincronización configurada. Este Worker todavía no tiene una bóveda.',
+    syncUpToDate: 'La bóveda ya está sincronizada.',
+    syncPushed: 'La bóveda cifrada se sincronizó.',
+    syncPulled: 'Se descargó una bóveda cifrada. Desbloquéela con su contraseña.',
+    syncConflict: 'Conflicto de sincronización. Ninguna copia se reemplazó; resuélvalo en Sincronización.',
+    syncFailed: 'Falló la sincronización. Los cambios siguen guardados localmente; revise la URL, la clave y la conexión.',
+    syncConflictTitle: 'Resolver conflicto de sincronización',
+    syncConflictIntro: 'La copia remota cambió. Elija qué copia cifrada conservar.',
+    syncUseRemote: 'Usar copia remota',
+    syncKeepLocal: 'Reemplazar copia remota con este dispositivo',
+    syncRemoteMissing: 'La copia remota ya no existe. Puede volver a crearla desde este dispositivo.',
+    syncRemoteSelected: 'Se cargó la copia remota. Desbloquéela con su contraseña.',
+    syncLocalSelected: 'Se reemplazó la copia remota con la copia de este dispositivo.',
     unsaved: 'Hay cambios sin guardar.',
     saved: 'Cambios guardados localmente.',
     saving: 'Guardando…',
@@ -152,8 +190,8 @@ const COPY = Object.freeze({
     appTitle: 'Environment variables',
     intro: 'Prepare .env files from local templates. ' +
       'Values and templates are encrypted in this browser.',
-    footer: 'No data is sent to external services. The encrypted vault is stored only in this browser; ' +
-      'if you forget the password, it cannot be recovered.',
+    footer: 'The encrypted vault is stored in this browser. It is sent to an external service only if you configure ' +
+      'optional sync; if you forget the password, it cannot be recovered.',
     firstRunTitle: 'Get started with a vault',
     firstRunIntro: 'Restore an encrypted backup using its current password, which will remain the vault password, ' +
       'or create a new vault with a new password.',
@@ -182,7 +220,7 @@ const COPY = Object.freeze({
     securityNote: 'Only the ciphertext, salt, and initialization vector are stored locally. The key derived from ' +
       'your password remains in memory only while the vault is unlocked.',
     downloadWarning: 'The downloaded .env file contains plaintext values. Do not share it or add it to the repository.',
-    backupWarning: 'This vault lives on this computer. Keep secure copies of important keys outside the browser.',
+    backupWarning: 'This vault lives on this computer unless you configure optional sync.',
     save: 'Save changes',
     download: 'Download .env',
     exportBackup: 'Export encrypted backup',
@@ -234,6 +272,33 @@ const COPY = Object.freeze({
     unnamedVault: 'Unnamed',
     changePassword: 'Change password',
     lock: 'Lock',
+    syncSettings: 'Sync',
+    syncTitle: 'Optional encrypted sync',
+    syncIntro: 'Configure your own Cloudflare Worker. Only the encrypted vault is sent; your password is never sent.',
+    syncEndpoint: 'Your Worker URL',
+    syncApiKey: 'API key',
+    syncKeyPlaceholder: 'Leave blank to keep the key saved for this URL',
+    syncSecurity: 'The API key is stored in this browser and authorizes reading or replacing the encrypted copy. ' +
+      'Use HTTPS and do not share the key.',
+    syncSave: 'Save and sync',
+    syncDisable: 'Disable sync',
+    syncCancel: 'Cancel',
+    syncConfigError: 'Enter a valid HTTPS URL and an API key of at least 32 characters.',
+    syncSettingsInvalid: 'Saved sync settings are invalid. Configure sync again.',
+    syncDisabled: 'Sync disabled. The vault is still saved locally.',
+    syncReady: 'Sync is configured. This Worker does not have a vault yet.',
+    syncUpToDate: 'The vault is already up to date.',
+    syncPushed: 'Encrypted vault synced.',
+    syncPulled: 'Downloaded an encrypted vault. Unlock it with its password.',
+    syncConflict: 'Sync conflict. Neither copy was replaced; resolve it in Sync settings.',
+    syncFailed: 'Sync failed. Changes remain saved locally; check the URL, key, and connection.',
+    syncConflictTitle: 'Resolve sync conflict',
+    syncConflictIntro: 'The remote copy changed. Choose which encrypted copy to keep.',
+    syncUseRemote: 'Use remote copy',
+    syncKeepLocal: 'Replace remote copy with this device',
+    syncRemoteMissing: 'The remote copy no longer exists. You can recreate it from this device.',
+    syncRemoteSelected: 'Loaded the remote copy. Unlock it with its password.',
+    syncLocalSelected: 'Replaced the remote copy with this device’s copy.',
     unsaved: 'There are unsaved changes.',
     saved: 'Changes saved locally.',
     saving: 'Saving…',
@@ -271,6 +336,7 @@ const app = document.getElementById('app');
 const notice = document.getElementById('notice');
 const languageButton = document.getElementById('language-button');
 const installButton = document.getElementById('install-button');
+const syncSettingsButton = document.getElementById('sync-settings-button');
 const vaultSelector = document.getElementById('vault-selector');
 const vaultSelect = document.getElementById('vault-select');
 const templateFileInput = document.getElementById('template-file');
@@ -280,6 +346,7 @@ if (!(app instanceof HTMLElement)
   || !(notice instanceof HTMLElement)
   || !(languageButton instanceof HTMLButtonElement)
   || !(installButton instanceof HTMLButtonElement)
+  || !(syncSettingsButton instanceof HTMLButtonElement)
   || !(vaultSelector instanceof HTMLElement)
   || !(vaultSelect instanceof HTMLSelectElement)
   || !(templateFileInput instanceof HTMLInputElement)
@@ -290,10 +357,18 @@ const vaultSelectorElement = /** @type {HTMLElement} */ (vaultSelector);
 const vaultSelectElement = /** @type {HTMLSelectElement} */ (vaultSelect);
 const templateFileInputElement = /** @type {HTMLInputElement} */ (templateFileInput);
 const backupFileInputElement = /** @type {HTMLInputElement} */ (backupFileInput);
+const syncSettingsButtonElement = /** @type {HTMLButtonElement} */ (syncSettingsButton);
 
 /**
  * @typedef {{ key: string, defaultValue: string, help: string }} TemplateSetting
  * @typedef {{ version: 1, iterations: number, salt: string, iv: string, ciphertext: string }} VaultEnvelope
+ * @typedef {{
+ *   version: 1,
+ *   endpoint: string,
+ *   apiKey: string,
+ *   revision: number | null,
+ *   syncedEnvelopeHash: string | null,
+ * }} SyncConfig
  * @typedef {{ id: string, key: string, value: string }} CustomEntry
  * @typedef {{
  *   id: string,
@@ -328,6 +403,11 @@ let envelope = null;
 let dirty = false;
 /** @type {Promise<void> | null} */
 let savePromise = null;
+/** @type {Promise<string> | null} */
+let syncPromise = null;
+let syncAgain = false;
+/** @type {{ remote: { revision: number, envelope: VaultEnvelope } | null } | null} */
+let pendingRemoteConflict = null;
 let deferredInstallPrompt = null;
 
 /**
@@ -354,6 +434,7 @@ function updateStaticCopy() {
     language === 'es' ? 'Cambiar idioma a inglés' : 'Change language to Spanish',
   );
   installButton.textContent = t('install');
+  syncSettingsButtonElement.textContent = t('syncSettings');
   vaultSelectElement.setAttribute('aria-label', t('vaultSelectorLabel'));
 }
 
@@ -515,6 +596,7 @@ function renderSetup() {
         dirty = false;
         showNotice('');
         renderUnlocked();
+        syncInBackground();
       } catch {
         showNotice(t('saveError'), 'error');
       }
@@ -1528,6 +1610,8 @@ languageButton.addEventListener('click', () => {
   }
 });
 
+syncSettingsButtonElement.addEventListener('click', openSyncDialog);
+
 /**
  * @param {VaultData} data
  * @returns {string | null}
@@ -1592,6 +1676,7 @@ async function saveChanges() {
   }
   showNotice('');
 
+  let savedLocally = false;
   savePromise = (async () => {
     try {
       const snapshot = JSON.stringify(vaultData);
@@ -1600,6 +1685,7 @@ async function saveChanges() {
       envelope = updatedEnvelope;
       dirty = JSON.stringify(vaultData) !== snapshot;
       renderUnlocked();
+      savedLocally = true;
     } catch {
       if (saveButton instanceof HTMLButtonElement) {
         saveButton.disabled = false;
@@ -1612,6 +1698,426 @@ async function saveChanges() {
     await savePromise;
   } finally {
     savePromise = null;
+  }
+
+  if (savedLocally && !dirty)
+    syncInBackground();
+}
+
+/**
+ * @returns {Promise<string>}
+ */
+function synchronizeVault() {
+  if (syncPromise) {
+    syncAgain = true;
+    return syncPromise;
+  }
+
+  syncPromise = (async () => {
+    let result = 'disabled';
+    do {
+      syncAgain = false;
+      result = await synchronizeVaultOnce();
+    } while (syncAgain);
+    return result;
+  })().finally(() => {
+    syncPromise = null;
+  });
+  return syncPromise;
+}
+
+/**
+ * @returns {Promise<string>}
+ */
+async function synchronizeVaultOnce() {
+  const config = readSyncConfig();
+  if (!config)
+    return 'disabled';
+  if (dirty)
+    return 'deferred';
+
+  const localEnvelope = envelope;
+  const remote = await fetchRemoteVault(config);
+  if (dirty || envelope !== localEnvelope)
+    return 'deferred';
+
+  const remoteHash = remote ? await hashVaultEnvelope(remote.envelope) : null;
+  const localHash = localEnvelope ? await hashVaultEnvelope(localEnvelope) : null;
+  const action = decideSyncAction(config, localHash, remote?.revision ?? null, remoteHash);
+  if (action === 'empty')
+    return 'empty';
+  if (action === 'conflict') {
+    pendingRemoteConflict = { remote };
+    return 'conflict';
+  }
+  if (action === 'pull' && remote && remoteHash)
+    return adoptRemoteEnvelope(config, remote, remoteHash, localEnvelope);
+  if (action === 'synced' && remote && remoteHash) {
+    if (!saveSyncState(config, remote.revision, remoteHash))
+      return 'deferred';
+    pendingRemoteConflict = null;
+    return 'synced';
+  }
+  if (action === 'push' && localEnvelope)
+    return pushLocalEnvelope(config, localEnvelope, remote?.revision ?? null);
+  throw new Error('The sync action could not be completed.');
+}
+
+/**
+ * @param {SyncConfig} config
+ * @param {VaultEnvelope} localEnvelope
+ * @param {number | null} expectedRevision
+ * @returns {Promise<string>}
+ */
+async function pushLocalEnvelope(config, localEnvelope, expectedRevision) {
+  const activeConfig = readSyncConfig();
+  if (!activeConfig
+    || activeConfig.endpoint !== config.endpoint
+    || activeConfig.apiKey !== config.apiKey)
+    return 'deferred';
+
+  try {
+    const revision = await putRemoteVault(config, localEnvelope, expectedRevision);
+    const hash = await hashVaultEnvelope(localEnvelope);
+    if (!saveSyncState(config, revision, hash))
+      return 'deferred';
+    pendingRemoteConflict = null;
+    return 'pushed';
+  } catch (error) {
+    if (!(error instanceof SyncConflictError))
+      throw error;
+
+    pendingRemoteConflict = { remote: await fetchRemoteVault(config) };
+    return 'conflict';
+  }
+}
+
+/**
+ * @param {SyncConfig} config
+ * @param {{ revision: number, envelope: VaultEnvelope }} remote
+ * @param {string} hash
+ * @param {VaultEnvelope | null} expectedLocalEnvelope
+ * @returns {string}
+ */
+function adoptRemoteEnvelope(config, remote, hash, expectedLocalEnvelope) {
+  const activeConfig = readSyncConfig();
+  if (dirty
+    || envelope !== expectedLocalEnvelope
+    || !activeConfig
+    || activeConfig.endpoint !== config.endpoint
+    || activeConfig.apiKey !== config.apiKey)
+    return 'deferred';
+
+  writeEnvelope(remote.envelope);
+  envelope = remote.envelope;
+  if (!saveSyncState(config, remote.revision, hash))
+    return 'deferred';
+  pendingRemoteConflict = null;
+  return 'pulled';
+}
+
+function syncInBackground() {
+  void synchronizeVault()
+    .then(showSyncResult)
+    .catch(() => showNotice(t('syncFailed'), 'error'));
+}
+
+/**
+ * @param {string} result
+ */
+function showSyncResult(result) {
+  if (result === 'pushed') {
+    showNotice(t('syncPushed'));
+  } else if (result === 'pulled') {
+    vaultData = null;
+    vaultKey = null;
+    dirty = false;
+    renderCurrentAccess();
+    showNotice(t('syncPulled'));
+  } else if (result === 'conflict') {
+    showNotice(t('syncConflict'), 'error');
+  } else if (result === 'empty') {
+    showNotice(t('syncReady'));
+  }
+}
+
+function openSyncDialog() {
+  /** @type {SyncConfig | null} */
+  let currentConfig = null;
+  let settingsInvalid = false;
+  try {
+    currentConfig = readSyncConfig();
+  } catch {
+    settingsInvalid = true;
+  }
+
+  const dialog = document.createElement('dialog');
+  dialog.className = 'sync-dialog';
+  dialog.setAttribute('aria-labelledby', 'sync-dialog-title');
+  const panel = document.createElement('div');
+  panel.className = 'dialog-panel';
+
+  const heading = document.createElement('h2');
+  heading.id = 'sync-dialog-title';
+  heading.textContent = t('syncTitle');
+
+  const intro = document.createElement('p');
+  intro.className = 'panel-intro';
+  intro.textContent = t('syncIntro');
+
+  const form = document.createElement('form');
+  form.className = 'access-form';
+  form.autocomplete = 'off';
+
+  const endpointField = document.createElement('label');
+  endpointField.className = 'form-field';
+  const endpointLabel = document.createElement('span');
+  endpointLabel.textContent = t('syncEndpoint');
+  const endpointInput = document.createElement('input');
+  endpointInput.type = 'url';
+  endpointInput.required = true;
+  endpointInput.autocomplete = 'url';
+  endpointInput.placeholder = 'https://your-worker.example.workers.dev';
+  endpointInput.value = currentConfig?.endpoint ?? '';
+  endpointField.append(endpointLabel, endpointInput);
+
+  const keyField = document.createElement('label');
+  keyField.className = 'form-field';
+  const keyLabel = document.createElement('span');
+  keyLabel.textContent = t('syncApiKey');
+  const keyInput = document.createElement('input');
+  keyInput.type = 'password';
+  keyInput.autocomplete = 'new-password';
+  keyInput.minLength = 32;
+  keyInput.placeholder = currentConfig ? t('syncKeyPlaceholder') : '';
+  keyField.append(keyLabel, keyInput);
+
+  const security = document.createElement('p');
+  security.className = 'security-note';
+  security.textContent = t('syncSecurity');
+
+  const error = document.createElement('p');
+  error.className = 'template-editor-error';
+  error.hidden = true;
+  error.setAttribute('role', 'alert');
+
+  const status = document.createElement('p');
+  status.className = 'field-help';
+  status.setAttribute('role', 'status');
+
+  const actions = document.createElement('div');
+  actions.className = 'dialog-actions';
+  const save = makeButton(t('syncSave'), 'button button-primary', 'sync-save');
+  save.type = 'submit';
+  const disable = makeButton(t('syncDisable'), 'button button-secondary', 'sync-disable');
+  disable.type = 'button';
+  disable.disabled = !currentConfig && !settingsInvalid;
+  const cancel = makeButton(t('syncCancel'), 'button button-secondary', 'sync-cancel');
+  cancel.type = 'button';
+  actions.append(save, disable, cancel);
+
+  form.append(endpointField, keyField, security, error, status, actions);
+
+  const conflictSection = document.createElement('section');
+  conflictSection.className = 'sync-conflict';
+  conflictSection.hidden = true;
+  const conflictHeading = document.createElement('h3');
+  conflictHeading.textContent = t('syncConflictTitle');
+  const conflictIntro = document.createElement('p');
+  conflictIntro.className = 'panel-intro';
+  conflictIntro.textContent = t('syncConflictIntro');
+  const conflictActions = document.createElement('div');
+  conflictActions.className = 'dialog-actions';
+  const useRemote = makeButton(t('syncUseRemote'), 'button button-secondary', 'sync-use-remote');
+  useRemote.type = 'button';
+  const keepLocal = makeButton(t('syncKeepLocal'), 'button button-primary', 'sync-keep-local');
+  keepLocal.type = 'button';
+  conflictActions.append(useRemote, keepLocal);
+  conflictSection.append(conflictHeading, conflictIntro, conflictActions);
+  panel.append(heading, intro, form, conflictSection);
+  app.append(dialog);
+  dialog.append(panel);
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+
+  if (settingsInvalid) {
+    error.textContent = t('syncSettingsInvalid');
+    error.hidden = false;
+  }
+  if (pendingRemoteConflict)
+    showPendingSyncConflict();
+
+  function showPendingSyncConflict() {
+    const conflict = pendingRemoteConflict;
+    if (!conflict)
+      return;
+    conflictSection.hidden = false;
+    conflictIntro.textContent = conflict.remote ? t('syncConflictIntro') : t('syncRemoteMissing');
+    useRemote.hidden = !conflict.remote;
+  }
+
+  cancel.addEventListener('click', () => dialog.close());
+  disable.addEventListener('click', () => {
+    disableSync();
+    pendingRemoteConflict = null;
+    dialog.close();
+    showNotice(t('syncDisabled'));
+  });
+  useRemote.addEventListener('click', () => {
+    void resolveSyncConflict('remote', dialog, error);
+  });
+  keepLocal.addEventListener('click', () => {
+    void resolveSyncConflict('local', dialog, error);
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    error.hidden = true;
+    save.disabled = true;
+    void (async () => {
+      /** @type {SyncConfig | null} */
+      let existing = null;
+      try {
+        existing = readSyncConfig();
+      } catch {
+        existing = null;
+      }
+
+      try {
+        let apiKey = keyInput.value;
+        if (!apiKey && existing) {
+          try {
+            const enteredEndpoint = validateSyncSettings(endpointInput.value, existing.apiKey);
+            if (enteredEndpoint.endpoint === existing.endpoint)
+              apiKey = existing.apiKey;
+          } catch {
+            apiKey = '';
+          }
+        }
+        const settings = validateSyncSettings(endpointInput.value, apiKey);
+        saveSyncConfig(settings.endpoint, settings.apiKey);
+        pendingRemoteConflict = null;
+        keyInput.value = '';
+        disable.disabled = false;
+      } catch {
+        error.textContent = t('syncConfigError');
+        error.hidden = false;
+        save.disabled = false;
+        return;
+      }
+
+      try {
+        const result = await synchronizeVault();
+        status.textContent = syncResultMessage(result);
+        if (result === 'conflict')
+          showPendingSyncConflict();
+        if (result === 'pulled')
+          dialog.close();
+        showSyncResult(result);
+      } catch {
+        error.textContent = t('syncFailed');
+        error.hidden = false;
+      } finally {
+        save.disabled = false;
+      }
+    })();
+  });
+
+  dialog.showModal();
+  endpointInput.focus();
+}
+
+/**
+ * @param {string} result
+ * @returns {string}
+ */
+function syncResultMessage(result) {
+  if (result === 'pushed')
+    return t('syncPushed');
+  if (result === 'pulled')
+    return t('syncPulled');
+  if (result === 'conflict')
+    return t('syncConflict');
+  if (result === 'empty')
+    return t('syncReady');
+  if (result === 'synced')
+    return t('syncUpToDate');
+  return '';
+}
+
+/**
+ * @param {'remote' | 'local'} choice
+ * @param {HTMLDialogElement} dialog
+ * @param {HTMLParagraphElement} error
+ */
+async function resolveSyncConflict(choice, dialog, error) {
+  const conflict = pendingRemoteConflict;
+  if (!conflict)
+    return;
+
+  error.hidden = true;
+  try {
+    const config = readSyncConfig();
+    if (!config)
+      throw new Error('Sync is disabled.');
+
+    if (choice === 'remote') {
+      if (!conflict.remote)
+        return;
+      if (dirty && !window.confirm(t('discardChanges')))
+        return;
+
+      const hash = await hashVaultEnvelope(conflict.remote.envelope);
+      const activeConfig = readSyncConfig();
+      if (!activeConfig
+        || activeConfig.endpoint !== config.endpoint
+        || activeConfig.apiKey !== config.apiKey)
+        throw new Error('Sync settings changed.');
+      writeEnvelope(conflict.remote.envelope);
+      envelope = conflict.remote.envelope;
+      if (!saveSyncState(config, conflict.remote.revision, hash))
+        throw new Error('Sync settings changed.');
+      pendingRemoteConflict = null;
+      vaultData = null;
+      vaultKey = null;
+      dirty = false;
+      dialog.close();
+      renderCurrentAccess();
+      showNotice(t('syncRemoteSelected'));
+      return;
+    }
+
+    if (!envelope)
+      throw new Error('There is no local vault to sync.');
+    if (dirty) {
+      error.textContent = t('unsaved');
+      error.hidden = false;
+      return;
+    }
+    const expectedRevision = conflict.remote?.revision ?? null;
+    const revision = await putRemoteVault(config, envelope, expectedRevision);
+    const hash = await hashVaultEnvelope(envelope);
+    if (!saveSyncState(config, revision, hash))
+      throw new Error('Sync settings changed.');
+    pendingRemoteConflict = null;
+    dialog.close();
+    showNotice(t('syncLocalSelected'));
+  } catch (caught) {
+    if (caught instanceof SyncConflictError) {
+      try {
+        const config = readSyncConfig();
+        pendingRemoteConflict = config
+          ? { remote: await fetchRemoteVault(config) }
+          : null;
+      } catch {
+        pendingRemoteConflict = null;
+        error.textContent = t('syncFailed');
+        error.hidden = false;
+        return;
+      }
+      error.textContent = t('syncConflict');
+    } else {
+      error.textContent = t('syncFailed');
+    }
+    error.hidden = false;
   }
 }
 
@@ -1851,6 +2357,7 @@ async function restoreEncryptedBackup(backupEnvelope, password, dialog, error) {
   dirty = false;
   renderUnlocked();
   showNotice(t('backupImported'));
+  syncInBackground();
 }
 
 /**
@@ -1893,6 +2400,7 @@ async function updatePassword(currentPassword, nextPassword, confirmation, dialo
     dialog.remove();
     renderUnlocked();
     showNotice(t('passwordChanged'));
+    syncInBackground();
   } catch {
     error.textContent = t('passwordUpdatedError');
     error.hidden = false;
@@ -1950,11 +2458,33 @@ async function start() {
       throw new Error('The environment template has no settings.');
 
     envelope = readEnvelope();
-    renderCurrentAccess();
   } catch {
     showNotice(t('startupError'), 'error');
     return;
   }
+
+  let startupSyncResult = null;
+  let shouldSyncInBackground = false;
+  let syncFailed = false;
+  try {
+    if (readSyncConfig()) {
+      if (envelope) {
+        shouldSyncInBackground = true;
+      } else {
+        startupSyncResult = await synchronizeVault();
+      }
+    }
+  } catch {
+    syncFailed = true;
+  }
+  renderCurrentAccess();
+  if (syncFailed) {
+    showNotice(t('syncFailed'), 'error');
+  } else if (startupSyncResult) {
+    showSyncResult(startupSyncResult);
+  }
+  if (shouldSyncInBackground)
+    syncInBackground();
 
   try {
     await registerServiceWorker();
@@ -1962,6 +2492,11 @@ async function start() {
     showNotice(t('serviceWorkerError'), 'error');
   }
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible')
+    syncInBackground();
+});
 
 installButton.addEventListener('click', async () => {
   if (!deferredInstallPrompt) {

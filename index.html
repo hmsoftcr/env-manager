@@ -7,7 +7,7 @@
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#15181b">
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; base-uri 'none'; form-action 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; manifest-src 'self'"
+      content="default-src 'self'; base-uri 'none'; form-action 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' https:; object-src 'none'; manifest-src 'self'"
     >
     <meta name="referrer" content="no-referrer">
     <title>Env Manager · Environment variables</title>
@@ -27,6 +27,7 @@
         <select id="vault-select"></select>
       </div>
       <div class="topbar-actions">
+        <button id="sync-settings-button" class="button button-secondary" type="button"></button>
         <button id="language-button" class="button button-quiet" type="button">English</button>
         <button id="install-button" class="button button-secondary" type="button" hidden>Instalar</button>
       </div>

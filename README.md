@@ -1,8 +1,8 @@
 # Env Manager
 
 A local-first progressive web app for creating `.env` files from templates. It does not read existing `.env` files,
-send data to external services, or upload imported templates. Vault contents are stored in the browser as encrypted
-ciphertext.
+upload imported templates, or send vault data anywhere unless optional sync is configured. Vault contents are stored in
+the browser as encrypted ciphertext.
 
 ## Run locally
 
@@ -25,6 +25,9 @@ ciphertext.
    (**Ctrl/Cmd+Shift+S**). To restore it, open or set up the app, choose **Vault > Import encrypted backup**, select
    the file, and enter the password used when that backup was created. Confirming replaces all vaults in this browser;
    the backup password becomes the restored vault password. The filename includes a sortable UTC timestamp.
+8. Optional: deploy the [Cloudflare Worker](./worker/src/index.mjs) described below, then choose **Sync** and enter
+   its HTTPS URL and API key. Both are required to enable sync. The app syncs after local saves and checks for remote
+   changes when opened or brought back to the foreground. Configure the same Worker URL and key on each device.
 
 Use **Ctrl/Cmd+O** to load a template from the keyboard. On macOS, use **Command** instead of **Ctrl** for these
 shortcuts.
@@ -40,10 +43,37 @@ password is not stored; if it is lost or browser storage is cleared, the vault c
 Encrypted backups use the same format and password as the vault when exported. Changing the vault password later does
 not change previously exported backups, so keep each backup's password protected and up to date.
 
+Sync is disabled unless both a Worker URL and API key are configured. The API key is stored in this browser's local
+storage and is not included in encrypted backup files. The Worker receives the API key and encrypted envelope, but
+never receives the vault password or plaintext values. Use HTTPS and treat the API key as a credential: anyone with it
+can read or replace the encrypted remote copy. Concurrent changes are detected by revision; neither copy is
+automatically overwritten when they conflict. The Worker stores one current encrypted envelope, so continue to export
+backups for recovery.
+
 Offline mode works after the app has loaded and its service worker has cached the template. The vault protects saved
 data while locked, not a compromised browser or computer: values are in memory while editing and appear in the
 downloaded `.env`. Keep the computer access-controlled and protect downloaded environment files with appropriate
 permissions.
+
+## Deploy the optional sync Worker
+
+The Worker stores one encrypted vault per deployment in a Durable Object. It does not decrypt vault contents. Deploy a
+separate Worker if you need separate sync vaults.
+
+1. In `worker/wrangler.jsonc`, set `ALLOWED_ORIGINS` to the exact browser origins you will use. The defaults cover this
+   project's GitHub Pages origin and the local development server.
+2. From the `worker` directory, deploy once with `npx wrangler@latest deploy`.
+3. Generate a strong API key, for example with `openssl rand -base64 32`, then set it as a Worker secret with
+   `npx wrangler@latest secret put SYNC_API_KEY`. Wrangler prompts for the value; do not commit it.
+4. In Env Manager, enter the Worker URL shown by Wrangler and the same API key under **Sync** on each device.
+
+The Worker accepts authenticated `GET` and conditional `PUT` requests at `/api/v1/vault`. It uses `If-None-Match: *`
+to create the first revision and `If-Match` for later writes. Stale writes return a conflict instead of replacing the
+remote vault. If local and remote copies diverge, open **Sync** and explicitly choose which encrypted copy to keep.
+The Worker limits each encrypted vault to 7 MiB to fit Cloudflare Durable Object storage limits.
+
+The app's Content Security Policy permits HTTPS connections so a user-configured Worker origin can be contacted; the
+app makes no sync requests until sync is configured.
 
 ## Disclaimer
 

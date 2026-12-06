@@ -16,6 +16,7 @@ FILES = {
     "/env-data.mjs": (APP_DIR / "env-data.mjs", "text/javascript; charset=utf-8"),
     "/vault-data.mjs": (APP_DIR / "vault-data.mjs", "text/javascript; charset=utf-8"),
     "/vault.mjs": (APP_DIR / "vault.mjs", "text/javascript; charset=utf-8"),
+    "/sync.mjs": (APP_DIR / "sync.mjs", "text/javascript; charset=utf-8"),
     "/manifest.webmanifest": (APP_DIR / "manifest.webmanifest", "application/manifest+json"),
     "/icon.svg": (APP_DIR / "icon.svg", "image/svg+xml"),
     "/sw.js": (APP_DIR / "sw.js", "text/javascript; charset=utf-8"),
@@ -25,7 +26,7 @@ SECURITY_HEADERS = (
     (
         "Content-Security-Policy",
         "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; "
-        "img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; "
+        "img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' https:; "
         "object-src 'none'; manifest-src 'self'",
     ),
     ("Cache-Control", "no-store"),

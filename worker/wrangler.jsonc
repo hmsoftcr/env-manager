@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "env-manager-vault-sync",
+  "main": "src/index.mjs",
+  "compatibility_date": "2025-03-01",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "VAULT_STORE",
+        "class_name": "VaultStore"
+      }
+    ]
+  },
+  "exports": {
+    "VaultStore": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "vars": {
+    "ALLOWED_ORIGINS": "http://127.0.0.1:8765,https://hmrs-cr.github.io"
+  }
+}
