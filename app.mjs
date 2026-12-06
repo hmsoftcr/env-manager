@@ -46,6 +46,12 @@ const COPY = Object.freeze({
     firstRunTitle: 'Comience con una bóveda',
     firstRunIntro: 'Restaure una copia cifrada con su contraseña actual, que seguirá siendo la contraseña de la ' +
       'bóveda, o cree una bóveda nueva con una contraseña nueva.',
+    syncRestoreTitle: 'Descargar desde otro dispositivo',
+    syncRestoreIntro: 'Ingrese la URL privada de su Worker y la clave API para descargar una bóveda cifrada. ' +
+      'Al completar la descarga, se guardarán aquí y se activará la sincronización.',
+    syncRestoreButton: 'Descargar bóveda cifrada',
+    syncRestoreNotFound: 'No se encontró una bóveda cifrada. Revise la URL del Worker e inténtelo de nuevo.',
+    syncRestoreSuccess: 'Se descargó una bóveda cifrada. Desbloquéela con su contraseña.',
     restoreBackupButton: 'Restaurar copia cifrada',
     createNewVault: 'Crear una bóveda nueva',
     setupTitle: 'Configure la bóveda local',
@@ -195,6 +201,12 @@ const COPY = Object.freeze({
     firstRunTitle: 'Get started with a vault',
     firstRunIntro: 'Restore an encrypted backup using its current password, which will remain the vault password, ' +
       'or create a new vault with a new password.',
+    syncRestoreTitle: 'Download from another device',
+    syncRestoreIntro: 'Enter your private Worker URL and API key to download an encrypted vault. ' +
+      'After a successful download, they are saved in this browser and sync is enabled.',
+    syncRestoreButton: 'Download encrypted vault',
+    syncRestoreNotFound: 'No encrypted vault was found. Check the Worker URL and try again.',
+    syncRestoreSuccess: 'Encrypted vault downloaded. Unlock it with its password.',
     restoreBackupButton: 'Restore encrypted backup',
     createNewVault: 'Create a new vault',
     setupTitle: 'Set up the local vault',
@@ -622,6 +634,74 @@ function renderFirstRun() {
   description.className = 'panel-intro';
   description.textContent = t('firstRunIntro');
 
+  const syncSection = document.createElement('section');
+  syncSection.className = 'first-run-sync';
+  const syncHeading = document.createElement('h3');
+  syncHeading.textContent = t('syncRestoreTitle');
+  const syncDescription = document.createElement('p');
+  syncDescription.className = 'panel-intro';
+  syncDescription.textContent = t('syncRestoreIntro');
+  const syncForm = document.createElement('form');
+  syncForm.className = 'access-form first-run-sync-form';
+  syncForm.autocomplete = 'off';
+
+  const endpointField = makeAccessField(t('syncEndpoint'), 'text');
+  endpointField.input.type = 'url';
+  endpointField.input.autocomplete = 'url';
+  const apiKeyField = makeAccessField(t('syncApiKey'), 'password');
+  syncForm.append(endpointField.wrapper, apiKeyField.wrapper);
+
+  const downloadSync = document.createElement('button');
+  downloadSync.className = 'button button-secondary';
+  downloadSync.type = 'submit';
+  downloadSync.textContent = t('syncRestoreButton');
+  syncForm.append(downloadSync);
+  syncForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    showNotice('');
+
+    /** @type {{ endpoint: string, apiKey: string }} */
+    let settings;
+    try {
+      settings = validateSyncSettings(endpointField.input.value, apiKeyField.input.value);
+    } catch {
+      showNotice(t('syncConfigError'), 'error');
+      return;
+    }
+
+    downloadSync.disabled = true;
+    void (async () => {
+      try {
+        const config = {
+          version: 1,
+          ...settings,
+          revision: null,
+          syncedEnvelopeHash: null,
+        };
+        const remote = await fetchRemoteVault(config);
+        if (!remote) {
+          showNotice(t('syncRestoreNotFound'), 'error');
+          return;
+        }
+
+        const hash = await hashVaultEnvelope(remote.envelope);
+        const savedConfig = saveSyncConfig(settings.endpoint, settings.apiKey);
+        if (!saveSyncState(savedConfig, remote.revision, hash))
+          throw new Error('The sync settings changed before the downloaded vault could be saved.');
+
+        writeEnvelope(remote.envelope);
+        envelope = remote.envelope;
+        renderCurrentAccess();
+        showNotice(t('syncRestoreSuccess'));
+      } catch {
+        showNotice(t('syncFailed'), 'error');
+      } finally {
+        downloadSync.disabled = false;
+      }
+    })();
+  });
+  syncSection.append(syncHeading, syncDescription, syncForm);
+
   const actions = document.createElement('div');
   actions.className = 'dialog-actions';
   const restore = makeButton(t('restoreBackupButton'), 'button button-secondary', 'restore-backup');
@@ -630,7 +710,7 @@ function renderFirstRun() {
   create.addEventListener('click', renderSetup);
 
   actions.append(restore, create);
-  panel.append(heading, description, actions);
+  panel.append(heading, description, syncSection, actions);
   app.append(panel);
 }
 
