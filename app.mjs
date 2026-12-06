@@ -742,19 +742,19 @@ function renderUnlocked() {
 
   const save = makeButton(t('save'), 'menu-item', 'save');
   save.setAttribute('aria-keyshortcuts', 'Control+S Meta+S');
-  save.title = 'Ctrl/Cmd+S';
+  addMenuShortcut(save, 'Ctrl/Cmd+S');
   save.disabled = !dirty;
   const download = makeButton(t('download'), 'menu-item', 'download');
   download.setAttribute('aria-keyshortcuts', 'Control+E Meta+E');
-  download.title = 'Ctrl/Cmd+E';
+  addMenuShortcut(download, 'Ctrl/Cmd+E');
   const exportBackup = makeButton(t('exportBackup'), 'menu-item', 'export-backup');
   exportBackup.setAttribute('aria-keyshortcuts', 'Control+Shift+S Meta+Shift+S');
-  exportBackup.title = 'Ctrl/Cmd+Shift+S';
+  addMenuShortcut(exportBackup, 'Ctrl/Cmd+Shift+S');
   const importBackup = makeButton(t('importBackup'), 'menu-item', 'import-backup');
   const add = makeButton(t('addVariable'), 'menu-item', 'add');
   const importTemplate = makeButton(t('importTemplate'), 'menu-item', 'import-template');
   importTemplate.setAttribute('aria-keyshortcuts', 'Control+O Meta+O');
-  importTemplate.title = 'Ctrl/Cmd+O';
+  addMenuShortcut(importTemplate, 'Ctrl/Cmd+O');
   const manageTemplates = makeButton(t('manageTemplates'), 'menu-item', 'manage-templates');
   const changePassword = makeButton(t('changePassword'), 'menu-item', 'change-password');
   const lock = makeButton(t('lock'), 'menu-item', 'lock');
@@ -1158,7 +1158,14 @@ function makeVariableIndex(activeVault) {
   templateList.className = 'index-list';
   for (const setting of templateSettings) {
     const item = document.createElement('li');
-    item.append(makeIndexButton(setting.key, `setting-${setting.key}`));
+    const button = makeIndexButton(
+      setting.key,
+      `setting-${setting.key}`,
+      activeVault.settings[setting.key] ?? setting.defaultValue,
+      isSensitive(setting.key),
+    );
+    button.dataset.indexSettingKey = setting.key;
+    item.append(button);
     templateList.append(item);
   }
 
@@ -1174,6 +1181,8 @@ function makeVariableIndex(activeVault) {
       const button = makeIndexButton(
         entry.key || t('unnamedVariable'),
         `custom-value-${entry.id}`,
+        entry.value,
+        true,
       );
       button.dataset.indexCustomId = entry.id;
       const item = document.createElement('li');
@@ -1191,10 +1200,23 @@ function makeVariableIndex(activeVault) {
 /**
  * @param {string} label
  * @param {string} targetId
+ * @param {string} value
+ * @param {boolean} isMasked
  * @returns {HTMLButtonElement}
  */
-function makeIndexButton(label, targetId) {
-  const button = makeButton(label, 'index-item', 'index');
+function makeIndexButton(label, targetId, value, isMasked = false) {
+  const button = makeButton('', 'index-item', 'index');
+  const indexLabel = document.createElement('span');
+  indexLabel.className = 'index-label';
+  indexLabel.textContent = label;
+
+  const indexValue = document.createElement('span');
+  indexValue.className = 'index-value';
+  indexValue.textContent = formatIndexValue(value, isMasked);
+
+  button.append(indexLabel, indexValue);
+  button.dataset.indexMasked = String(isMasked);
+  button.title = formatIndexValue(value, isMasked);
   button.addEventListener('click', () => {
     for (const item of document.querySelectorAll('.index-item[aria-current="location"]'))
       item.removeAttribute('aria-current');
@@ -1213,6 +1235,64 @@ function makeIndexButton(label, targetId) {
   });
 
   return button;
+}
+
+/**
+ * @param {string} value
+ * @param {boolean} isMasked
+ * @returns {string}
+ */
+function formatIndexValue(value, isMasked) {
+  if (!isMasked || !value)
+    return value;
+  if (value.length <= 8)
+    return '••••';
+
+  return `${value.slice(0, 4)}...${value.slice(-4)}`;
+}
+
+/**
+ * @param {Element | null} indexItem
+ * @param {string} value
+ */
+function updateIndexValue(indexItem, value) {
+  const isMasked = indexItem instanceof HTMLButtonElement &&
+    indexItem.dataset.indexMasked === 'true';
+  const displayValue = formatIndexValue(value, isMasked);
+  const indexValue = indexItem?.querySelector('.index-value');
+  if (indexValue)
+    indexValue.textContent = displayValue;
+  if (indexItem instanceof HTMLButtonElement)
+    indexItem.title = displayValue;
+}
+
+/**
+ * @param {HTMLButtonElement} button
+ * @param {string} shortcut
+ */
+function addMenuShortcut(button, shortcut) {
+  const label = document.createElement('span');
+  label.className = 'menu-item-label';
+  label.textContent = button.textContent;
+
+  const hint = document.createElement('span');
+  hint.className = 'menu-item-shortcut';
+  hint.textContent = shortcut;
+
+  button.replaceChildren(label, hint);
+  button.title = shortcut;
+}
+
+/**
+ * @param {HTMLButtonElement} button
+ * @param {string} text
+ */
+function setMenuItemLabel(button, text) {
+  const label = button.querySelector('.menu-item-label');
+  if (label)
+    label.textContent = text;
+  else
+    button.textContent = text;
 }
 
 /**
@@ -1330,11 +1410,15 @@ app.addEventListener('input', (event) => {
   let changed = false;
   if (fieldType === 'setting' && settingKey) {
     activeVault.settings[settingKey] = input.value;
+    const indexItem = app.querySelector(`[data-index-setting-key="${settingKey}"]`);
+    updateIndexValue(indexItem, input.value);
     changed = true;
   } else if (fieldType === 'custom-value' && customId) {
     const entry = activeVault.custom.find((item) => item.id === customId);
     if (entry) {
       entry.value = input.value;
+      const indexItem = app.querySelector(`[data-index-custom-id="${customId}"]`);
+      updateIndexValue(indexItem, input.value);
       changed = true;
     }
   } else if (fieldType === 'custom-key' && customId) {
@@ -1342,8 +1426,9 @@ app.addEventListener('input', (event) => {
     if (entry) {
       entry.key = input.value;
       const indexItem = app.querySelector(`[data-index-custom-id="${customId}"]`);
-      if (indexItem)
-        indexItem.textContent = input.value || t('unnamedVariable');
+      const indexLabel = indexItem?.querySelector('.index-label');
+      if (indexLabel)
+        indexLabel.textContent = input.value || t('unnamedVariable');
       changed = true;
     }
   } else if (fieldType === 'vault-alias') {
@@ -1503,7 +1588,7 @@ async function saveChanges() {
   const saveButton = app.querySelector('[data-action="save"]');
   if (saveButton instanceof HTMLButtonElement) {
     saveButton.disabled = true;
-    saveButton.textContent = t('saving');
+    setMenuItemLabel(saveButton, t('saving'));
   }
   showNotice('');
 
@@ -1518,7 +1603,7 @@ async function saveChanges() {
     } catch {
       if (saveButton instanceof HTMLButtonElement) {
         saveButton.disabled = false;
-        saveButton.textContent = t('save');
+        setMenuItemLabel(saveButton, t('save'));
       }
       showNotice(t('saveError'), 'error');
     }
