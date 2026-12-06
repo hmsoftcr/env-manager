@@ -31,6 +31,11 @@ const COPY = Object.freeze({
       'Los valores y las plantillas se cifran en este navegador.',
     footer: 'No se envían datos a servicios externos. La bóveda cifrada solo se guarda en este navegador; ' +
       'si olvida la contraseña, no se puede recuperar.',
+    firstRunTitle: 'Comience con una bóveda',
+    firstRunIntro: 'Restaure una copia cifrada con su contraseña actual, que seguirá siendo la contraseña de la ' +
+      'bóveda, o cree una bóveda nueva con una contraseña nueva.',
+    restoreBackupButton: 'Restaurar copia cifrada',
+    createNewVault: 'Crear una bóveda nueva',
     setupTitle: 'Configure la bóveda local',
     setupIntro: 'No hay una bóveda guardada en este navegador. El código temporal de primer uso es 1234; ' +
       'cámbielo ahora por una contraseña nueva.',
@@ -149,6 +154,11 @@ const COPY = Object.freeze({
       'Values and templates are encrypted in this browser.',
     footer: 'No data is sent to external services. The encrypted vault is stored only in this browser; ' +
       'if you forget the password, it cannot be recovered.',
+    firstRunTitle: 'Get started with a vault',
+    firstRunIntro: 'Restore an encrypted backup using its current password, which will remain the vault password, ' +
+      'or create a new vault with a new password.',
+    restoreBackupButton: 'Restore encrypted backup',
+    createNewVault: 'Create a new vault',
     setupTitle: 'Set up the local vault',
     setupIntro: 'There is no vault saved in this browser. The temporary first-use code is 1234; ' +
       'change it now to a new password.',
@@ -515,6 +525,31 @@ function renderSetup() {
   note.className = 'security-note';
   note.textContent = t('setupSecurity');
   app.querySelector('.panel')?.append(note);
+}
+
+function renderFirstRun() {
+  app.replaceChildren();
+
+  const panel = document.createElement('section');
+  panel.className = 'panel access-panel';
+
+  const heading = document.createElement('h2');
+  heading.textContent = t('firstRunTitle');
+
+  const description = document.createElement('p');
+  description.className = 'panel-intro';
+  description.textContent = t('firstRunIntro');
+
+  const actions = document.createElement('div');
+  actions.className = 'dialog-actions';
+  const restore = makeButton(t('restoreBackupButton'), 'button button-secondary', 'restore-backup');
+  restore.addEventListener('click', () => backupFileInputElement.click());
+  const create = makeButton(t('createNewVault'), 'button button-primary', 'create-vault');
+  create.addEventListener('click', renderSetup);
+
+  actions.append(restore, create);
+  panel.append(heading, description, actions);
+  app.append(panel);
 }
 
 function renderUnlock() {
@@ -1614,7 +1649,9 @@ async function exportEncryptedBackup() {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = 'env-manager-backup.json';
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const hostname = location.hostname.toLowerCase().replace(/[^a-z0-9.-]/g, '-') || 'local';
+  anchor.download = `env-manager-backup-${timestamp}-${hostname}.json`;
   anchor.hidden = true;
   document.body.append(anchor);
   anchor.click();
@@ -1711,7 +1748,7 @@ async function restoreEncryptedBackup(backupEnvelope, password, dialog, error) {
     return;
   }
   dialog.close();
-  if (!window.confirm(t('backupReplaceConfirm')))
+  if (envelope && !window.confirm(t('backupReplaceConfirm')))
     return;
 
   /** @type {VaultEnvelope} */
@@ -1794,7 +1831,7 @@ function renderCurrentAccess() {
   if (envelope) {
     renderUnlock();
   } else {
-    renderSetup();
+    renderFirstRun();
   }
 }
 

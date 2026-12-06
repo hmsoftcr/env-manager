@@ -8,8 +8,9 @@ ciphertext.
 
 1. From the project directory, run `python3 serve.py`.
 2. Open `http://127.0.0.1:8765/` in your browser. The server binds to loopback and serves an explicit file allowlist.
-3. On first use, enter the temporary code `1234` and set a new password of at least 12 characters. The code is not
-   saved and cannot unlock the vault after setup.
+3. On first use, choose to restore an encrypted backup or create a new vault. Restoring asks for the backup password,
+   which remains the vault password. To create a vault, enter the temporary code `1234` and set a new password of at
+   least 12 characters. The code is not saved and cannot unlock the vault after setup.
 4. Use the bundled `env.example` template or import another `.example` file with **File > Load template**. A
    `# Alias: Example` comment sets its initial alias; you can edit the alias in the form. Each vault keeps its own
    template, comments, defaults, values, and additional key/value pairs. Use **Edit > Manage templates** to edit a
@@ -23,7 +24,8 @@ ciphertext.
 7. Use **Vault > Export encrypted backup** to download every saved template and value as an encrypted JSON file
    (**Ctrl/Cmd+Shift+S**). To restore it, open or set up the app, choose **Vault > Import encrypted backup**, select
    the file, and enter the password used when that backup was created. Confirming replaces all vaults in this browser;
-   the backup password becomes the restored vault password.
+   the backup password becomes the restored vault password. The filename includes a sortable UTC timestamp and the
+   app's hostname; browsers do not expose the computer's hostname.
 
 Use **Ctrl/Cmd+O** to load a template from the keyboard. On macOS, use **Command** instead of **Ctrl** for these
 shortcuts.
