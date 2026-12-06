@@ -53,3 +53,14 @@ test('parses alias metadata without displaying it as variable help', () => {
   assert.equal(settings[0].help, 'API endpoint used by this environment');
   assert.equal(parseAlias('# Alias:   \nA=value\n'), null);
 });
+
+test('removes surrounding quotes from template default values', () => {
+  const source = "A='x y'\nB=\"q\"\nC=plain\nD='it\\'s'\nE=''\n";
+  const defaults = parseTemplate(source).map((setting) => setting.defaultValue);
+
+  assert.deepEqual(defaults, ['x y', 'q', 'plain', "it's", '']);
+  assert.equal(
+    buildEnvFile(source, {}, []),
+    "A='x y'\nB='q'\nC='plain'\nD='it\\'s'\nE=''\n",
+  );
+});

@@ -38,7 +38,7 @@ export function parseTemplate(text) {
     if (!match)
       continue;
 
-    const [key, defaultValue] = [match[1], match[2]];
+    const [key, defaultValue] = [match[1], unquoteValue(match[2])];
     const directHelp = comments.join('\n').trim();
     if (directHelp)
       groupHelp = directHelp;
@@ -78,7 +78,8 @@ export function buildEnvFile(template, values, customEntries) {
     if (!match)
       return line;
 
-    const [, key, defaultValue] = match;
+    const [, key, rawDefault] = match;
+    const defaultValue = unquoteValue(rawDefault);
     templateKeys.add(key);
     return `${key}=${formatComposeValue(values[key] ?? defaultValue)}`;
   });
@@ -100,6 +101,22 @@ export function buildEnvFile(template, values, customEntries) {
 
   const customLines = customEntries.map((entry) => `${entry.key}=${formatComposeValue(entry.value)}`);
   return `${output}\n\n# Additional variables added locally\n${customLines.join('\n')}\n`;
+}
+
+/**
+ * Removes one pair of matching surrounding quotes from a template value.
+ * @param {string} raw
+ * @returns {string}
+ */
+export function unquoteValue(raw) {
+  const value = raw.trim();
+  if (value.length >= 2) {
+    if (value.startsWith("'") && value.endsWith("'"))
+      return value.slice(1, -1).replaceAll("\\'", "'");
+    if (value.startsWith('"') && value.endsWith('"'))
+      return value.slice(1, -1).replace(/\\(["\\$])/g, '$1');
+  }
+  return raw;
 }
 
 /**
