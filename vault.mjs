@@ -76,6 +76,8 @@ export async function sealVault(data, key, saltOrEnvelope) {
  * @returns {Promise<OpenVault>}
  */
 export async function openVault(envelope, password) {
+  if (!isVaultEnvelope(envelope))
+    throw new Error('Invalid vault format.');
   if (envelope.version !== 1 || envelope.iterations !== ITERATIONS)
     throw new Error('Unsupported vault format.');
 
@@ -131,6 +133,22 @@ function isEnvelope(value) {
   const envelope = /** @type {Record<string, unknown>} */ (value);
   return envelope.version === 1
     && envelope.iterations === ITERATIONS
+    && typeof envelope.salt === 'string'
+    && typeof envelope.iv === 'string'
+    && typeof envelope.ciphertext === 'string';
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is VaultEnvelope}
+ */
+export function isVaultEnvelope(value) {
+  if (typeof value !== 'object' || value === null)
+    return false;
+
+  const envelope = /** @type {Record<string, unknown>} */ (value);
+  return typeof envelope.version === 'number'
+    && typeof envelope.iterations === 'number'
     && typeof envelope.salt === 'string'
     && typeof envelope.iv === 'string'
     && typeof envelope.ciphertext === 'string';

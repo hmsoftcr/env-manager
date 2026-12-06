@@ -19,6 +19,10 @@ ciphertext.
    screens.
 6. Save changes and use **File > Download .env**. The download contains plaintext secrets: keep it private and do not
    add it to version control.
+7. Use **File > Export encrypted backup** to download every saved template and value as an encrypted JSON file.
+   To restore it, open or set up the app, choose **File > Import encrypted backup**, select the file, and enter the
+   password used when that backup was created. Confirming replaces all vaults in this browser; the backup password
+   becomes the restored vault password.
 
 The app's default theme follows the operating system's light/dark setting. Its default language follows the browser's
 preferred language (Spanish or English); use the language button to switch for the current session.
@@ -28,6 +32,8 @@ preferred language (Spanish or English); use the language button to switch for t
 Templates and values are stored together, encrypted with the same password, in browser-local storage. Imported files are
 read locally by the browser. The vault uses PBKDF2-SHA-256 (600,000 iterations) to derive an AES-256-GCM key. The
 password is not stored; if it is lost or browser storage is cleared, the vault cannot be recovered.
+Encrypted backups use the same format and password as the vault when exported. Changing the vault password later does
+not change previously exported backups, so keep each backup's password protected and up to date.
 
 Offline mode works after the app has loaded and its service worker has cached the template. The vault protects saved
 data while locked, not a compromised browser or computer: values are in memory while editing and appear in the

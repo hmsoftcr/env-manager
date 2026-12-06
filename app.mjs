@@ -1,7 +1,14 @@
 // @ts-check
 
 import { buildEnvFile, parseAlias, parseTemplate } from './env-data.mjs';
-import { createVault, openVault, readEnvelope, sealVault, writeEnvelope } from './vault.mjs';
+import {
+  createVault,
+  isVaultEnvelope,
+  openVault,
+  readEnvelope,
+  sealVault,
+  writeEnvelope,
+} from './vault.mjs';
 import {
   createEnvVault,
   createInitialVaultData,
@@ -52,6 +59,18 @@ const COPY = Object.freeze({
       'del navegador.',
     save: 'Guardar cambios',
     download: 'Descargar .env',
+    exportBackup: 'Exportar copia cifrada',
+    importBackup: 'Importar copia cifrada',
+    backupExported: 'Copia cifrada descargada. Use la contraseña de esta bóveda para restaurarla.',
+    backupReadError: 'No se pudo leer la copia. Seleccione un archivo de copia cifrada válido.',
+    backupPasswordTitle: 'Importar copia cifrada',
+    backupPasswordIntro: 'Ingrese la contraseña usada para crear esta copia.',
+    backupPassword: 'Contraseña de la copia',
+    backupPasswordError: 'No se pudo abrir la copia. Revise la contraseña o el archivo; no se modificó nada.',
+    backupReplaceConfirm: 'Esto reemplazará todas las bóvedas guardadas en este navegador. La contraseña de la copia ' +
+      'será la contraseña de la bóveda restaurada. ¿Desea continuar?',
+    backupImported: 'Se restauraron todas las bóvedas desde la copia cifrada.',
+    backupImportError: 'No se pudo guardar la copia restaurada. La bóveda actual no se modificó.',
     addVariable: 'Añadir variable',
     actionMenus: 'Menú de acciones',
     fileMenu: 'Archivo',
@@ -155,6 +174,18 @@ const COPY = Object.freeze({
     backupWarning: 'This vault lives on this computer. Keep secure copies of important keys outside the browser.',
     save: 'Save changes',
     download: 'Download .env',
+    exportBackup: 'Export encrypted backup',
+    importBackup: 'Import encrypted backup',
+    backupExported: 'Encrypted backup downloaded. Use this vault’s password to restore it.',
+    backupReadError: 'The backup could not be read. Choose a valid encrypted backup file.',
+    backupPasswordTitle: 'Import encrypted backup',
+    backupPasswordIntro: 'Enter the password used to create this backup.',
+    backupPassword: 'Backup password',
+    backupPasswordError: 'The backup could not be opened. Check the password or file; nothing was changed.',
+    backupReplaceConfirm: 'This will replace every vault saved in this browser. The backup password will become the ' +
+      'restored vault password. Continue?',
+    backupImported: 'All vaults were restored from the encrypted backup.',
+    backupImportError: 'The restored backup could not be saved. The current vault was not changed.',
     addVariable: 'Add variable',
     actionMenus: 'Action menus',
     fileMenu: 'File',
@@ -232,6 +263,7 @@ const installButton = document.getElementById('install-button');
 const vaultSelector = document.getElementById('vault-selector');
 const vaultSelect = document.getElementById('vault-select');
 const templateFileInput = document.getElementById('template-file');
+const backupFileInput = document.getElementById('backup-file');
 
 if (!(app instanceof HTMLElement)
   || !(notice instanceof HTMLElement)
@@ -239,12 +271,14 @@ if (!(app instanceof HTMLElement)
   || !(installButton instanceof HTMLButtonElement)
   || !(vaultSelector instanceof HTMLElement)
   || !(vaultSelect instanceof HTMLSelectElement)
-  || !(templateFileInput instanceof HTMLInputElement))
+  || !(templateFileInput instanceof HTMLInputElement)
+  || !(backupFileInput instanceof HTMLInputElement))
   throw new Error('The environment manager page is incomplete.');
 
 const vaultSelectorElement = /** @type {HTMLElement} */ (vaultSelector);
 const vaultSelectElement = /** @type {HTMLSelectElement} */ (vaultSelect);
 const templateFileInputElement = /** @type {HTMLInputElement} */ (templateFileInput);
+const backupFileInputElement = /** @type {HTMLInputElement} */ (backupFileInput);
 
 /**
  * @typedef {{ key: string, defaultValue: string, help: string }} TemplateSetting
@@ -671,13 +705,15 @@ function renderUnlocked() {
   const save = makeButton(t('save'), 'menu-item', 'save');
   save.disabled = !dirty;
   const download = makeButton(t('download'), 'menu-item', 'download');
+  const exportBackup = makeButton(t('exportBackup'), 'menu-item', 'export-backup');
+  const importBackup = makeButton(t('importBackup'), 'menu-item', 'import-backup');
   const add = makeButton(t('addVariable'), 'menu-item', 'add');
   const importTemplate = makeButton(t('importTemplate'), 'menu-item', 'import-template');
   const manageTemplates = makeButton(t('manageTemplates'), 'menu-item', 'manage-templates');
   const changePassword = makeButton(t('changePassword'), 'menu-item', 'change-password');
   const lock = makeButton(t('lock'), 'menu-item', 'lock');
   menuBar.append(
-    makeActionMenu(t('fileMenu'), [save, download]),
+    makeActionMenu(t('fileMenu'), [save, download, exportBackup, importBackup]),
     makeActionMenu(t('editMenu'), [add, importTemplate, manageTemplates]),
     makeActionMenu(t('vaultMenu'), [changePassword, lock]),
   );
@@ -784,6 +820,8 @@ function renderUnlocked() {
   manageTemplates.addEventListener('click', openTemplateManager);
   save.addEventListener('click', () => void saveChanges());
   download.addEventListener('click', () => void downloadEnvFile());
+  exportBackup.addEventListener('click', () => void exportEncryptedBackup());
+  importBackup.addEventListener('click', () => backupFileInputElement.click());
   changePassword.addEventListener('click', openPasswordDialog);
   lock.addEventListener('click', lockVault);
 }
@@ -1301,6 +1339,27 @@ templateFileInputElement.addEventListener('change', () => {
   })();
 });
 
+backupFileInputElement.addEventListener('change', () => {
+  const file = backupFileInputElement.files?.item(0);
+  backupFileInputElement.value = '';
+  if (!file)
+    return;
+
+  void (async () => {
+    try {
+      const backup = JSON.parse(await file.text());
+      if (!isVaultEnvelope(backup)) {
+        showNotice(t('backupReadError'), 'error');
+        return;
+      }
+
+      openBackupDialog(backup);
+    } catch {
+      showNotice(t('backupReadError'), 'error');
+    }
+  })();
+});
+
 languageButton.addEventListener('click', () => {
   language = language === 'es' ? 'en' : 'es';
   updateStaticCopy();
@@ -1487,6 +1546,139 @@ function openPasswordDialog() {
   dialog.showModal();
   current.input.focus();
   showNotice('');
+}
+
+async function exportEncryptedBackup() {
+  if (dirty) {
+    await saveChanges();
+    if (dirty)
+      return;
+  }
+  if (!envelope)
+    return;
+
+  const blob = new Blob([JSON.stringify(envelope, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'env-manager-backup.json';
+  anchor.hidden = true;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showNotice(t('backupExported'));
+}
+
+/**
+ * @param {VaultEnvelope} backupEnvelope
+ */
+function openBackupDialog(backupEnvelope) {
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-labelledby', 'backup-password-title');
+  const panel = document.createElement('div');
+  panel.className = 'dialog-panel';
+  const title = document.createElement('h2');
+  title.id = 'backup-password-title';
+  title.textContent = t('backupPasswordTitle');
+  const intro = document.createElement('p');
+  intro.className = 'panel-intro';
+  intro.textContent = t('backupPasswordIntro');
+  const error = document.createElement('p');
+  error.className = 'notice';
+  error.setAttribute('role', 'alert');
+  error.setAttribute('aria-live', 'assertive');
+  error.hidden = true;
+  const form = document.createElement('form');
+  form.className = 'access-form';
+  form.autocomplete = 'off';
+  const password = makeAccessField(t('backupPassword'), 'password');
+  form.append(password.wrapper);
+
+  const actions = document.createElement('div');
+  actions.className = 'dialog-actions';
+  const cancel = makeButton(t('cancel'), 'button', 'cancel-backup-import');
+  const importButton = makeButton(t('importBackup'), 'button button-primary', 'confirm-backup-import');
+  importButton.type = 'submit';
+  actions.append(cancel, importButton);
+  form.append(actions);
+
+  cancel.addEventListener('click', () => dialog.close());
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    importButton.disabled = true;
+    void restoreEncryptedBackup(
+      backupEnvelope,
+      password.input.value,
+      dialog,
+      error,
+    ).finally(() => {
+      if (dialog.open)
+        importButton.disabled = false;
+    });
+  });
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog)
+      dialog.close();
+  });
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  panel.append(title, intro, error, form);
+  dialog.append(panel);
+  app.append(dialog);
+  dialog.showModal();
+  password.input.focus();
+  showNotice('');
+}
+
+/**
+ * @param {VaultEnvelope} backupEnvelope
+ * @param {string} password
+ * @param {HTMLDialogElement} dialog
+ * @param {HTMLParagraphElement} error
+ */
+async function restoreEncryptedBackup(backupEnvelope, password, dialog, error) {
+  /** @type {Awaited<ReturnType<typeof openVault>> | null} */
+  let opened = null;
+  try {
+    opened = await openVault(backupEnvelope, password);
+  } catch {
+    error.textContent = t('backupPasswordError');
+    error.hidden = false;
+    return;
+  }
+
+  if (!opened)
+    return;
+
+  const restoredData = migrateVaultData(opened.data, templateText);
+  const validationError = validateData(restoredData);
+  if (validationError) {
+    error.textContent = validationError;
+    error.hidden = false;
+    return;
+  }
+  dialog.close();
+  if (!window.confirm(t('backupReplaceConfirm')))
+    return;
+
+  /** @type {VaultEnvelope} */
+  let restoredEnvelope;
+  try {
+    restoredEnvelope = await sealVault(restoredData, opened.key, backupEnvelope);
+    writeEnvelope(restoredEnvelope);
+  } catch {
+    showNotice(t('backupImportError'), 'error');
+    return;
+  }
+
+  vaultData = restoredData;
+  vaultKey = opened.key;
+  envelope = restoredEnvelope;
+  dirty = false;
+  renderUnlocked();
+  showNotice(t('backupImported'));
 }
 
 /**

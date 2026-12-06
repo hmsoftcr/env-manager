@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createVault, openVault, sealVault } from './vault.mjs';
+import { createVault, isVaultEnvelope, openVault, sealVault } from './vault.mjs';
 import { createEnvVault, createInitialVaultData } from './vault-data.mjs';
 
 const sampleData = {
@@ -28,6 +28,12 @@ test('rejects a wrong password and modified ciphertext', async () => {
     ciphertext: `${created.envelope.ciphertext.slice(0, -2)}AA`,
   };
   await assert.rejects(openVault(tampered, 'a-long-test-password'));
+});
+
+test('rejects malformed backup envelopes before attempting decryption', async () => {
+  assert.equal(isVaultEnvelope(null), false);
+  assert.equal(isVaultEnvelope({ version: 1 }), false);
+  await assert.rejects(openVault({}, 'a-long-test-password'), /Invalid vault format/);
 });
 
 test('seals edits without storing a plaintext password', async () => {
