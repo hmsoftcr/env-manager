@@ -11,6 +11,11 @@
   --danger: #a42b24;
   --notice-bg: #f7f1df;
   --notice-border: #b89032;
+  --syntax-comment: #657b67;
+  --syntax-key: #315f9b;
+  --syntax-equals: #596168;
+  --syntax-value: #8a4c24;
+  --syntax-quoted: #8757a3;
   --radius: 5px;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--text);
@@ -30,6 +35,11 @@
     --danger: #ff9288;
     --notice-bg: #302a1c;
     --notice-border: #987b38;
+    --syntax-comment: #9ab59d;
+    --syntax-key: #9fc5ff;
+    --syntax-equals: #aab1b6;
+    --syntax-value: #e6b28a;
+    --syntax-quoted: #d3a9ed;
   }
 }
 
@@ -46,7 +56,8 @@ body {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
 }
 
@@ -65,7 +76,8 @@ button:hover:not(:disabled) {
 }
 
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+textarea:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
   outline-offset: 2px;
 }
@@ -548,6 +560,14 @@ dialog {
   background: var(--surface);
 }
 
+dialog.template-manager-dialog {
+  width: min(100% - 2rem, 720px);
+}
+
+dialog.template-editor-dialog {
+  width: min(100% - 2rem, 940px);
+}
+
 dialog::backdrop {
   background: rgb(0 0 0 / 55%);
 }
@@ -561,6 +581,125 @@ dialog::backdrop {
   justify-content: flex-end;
   gap: 0.6rem;
   margin-top: 1rem;
+}
+
+.template-management-list {
+  display: grid;
+  max-height: min(55vh, 480px);
+  gap: 0.6rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.template-management-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75rem;
+}
+
+.template-management-details {
+  display: grid;
+  min-width: 0;
+  gap: 0.2rem;
+}
+
+.template-management-details strong,
+.template-management-details span {
+  overflow-wrap: anywhere;
+}
+
+.template-management-details span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.template-management-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.4rem;
+}
+
+.template-editor {
+  position: relative;
+  height: min(62vh, 640px);
+  min-height: 280px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-soft);
+}
+
+.template-editor:focus-within {
+  outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  outline-offset: 2px;
+}
+
+.template-highlight,
+.template-editor-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  padding: 0.85rem;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  tab-size: 2;
+  white-space: pre;
+}
+
+.template-highlight {
+  overflow: hidden;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.template-highlight .syntax-comment {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+
+.template-highlight .syntax-key {
+  color: var(--syntax-key);
+  font-weight: 700;
+}
+
+.template-highlight .syntax-equals {
+  color: var(--syntax-equals);
+}
+
+.template-highlight .syntax-value {
+  color: var(--syntax-value);
+}
+
+.template-highlight .syntax-quoted {
+  color: var(--syntax-quoted);
+}
+
+.template-editor-input {
+  resize: none;
+  overflow: auto;
+  color: transparent;
+  background: transparent;
+  caret-color: var(--text);
+  -webkit-text-fill-color: transparent;
+}
+
+.template-editor-input::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.template-editor-error {
+  margin-top: 0.75rem;
+  color: var(--danger);
 }
 
 [hidden] {
@@ -620,5 +759,14 @@ dialog::backdrop {
   .custom-entry .remove-custom {
     grid-column: 2;
     grid-row: 2;
+  }
+
+  .template-management-item {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .template-management-actions > button {
+    flex: 1;
   }
 }

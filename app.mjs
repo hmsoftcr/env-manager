@@ -2,7 +2,13 @@
 
 import { buildEnvFile, parseAlias, parseTemplate } from './env-data.mjs';
 import { createVault, openVault, readEnvelope, sealVault, writeEnvelope } from './vault.mjs';
-import { createEnvVault, createInitialVaultData, migrateVaultData, uniqueAlias } from './vault-data.mjs';
+import {
+  createEnvVault,
+  createInitialVaultData,
+  mergeVaultTemplate,
+  migrateVaultData,
+  uniqueAlias,
+} from './vault-data.mjs';
 
 const INITIAL_PASSWORD = '1234';
 const MIN_PASSWORD_LENGTH = 12;
@@ -57,6 +63,21 @@ const COPY = Object.freeze({
     alias: 'Alias de la bóveda',
     sourceFile: 'Plantilla: {file}',
     importTemplate: 'Cargar plantilla',
+    manageTemplates: 'Administrar plantillas',
+    templateListTitle: 'Plantillas guardadas',
+    templateListIntro: 'Edite el texto de una plantilla o elimine una plantilla guardada.',
+    editTemplate: 'Editar texto',
+    removeTemplate: 'Eliminar',
+    removeTemplateNamed: 'Eliminar plantilla {name}',
+    templateRemoveConfirm: '¿Eliminar la plantilla "{name}"? Guarde los cambios para confirmar la eliminación.',
+    templateLastCannotRemove: 'Debe conservar al menos una plantilla guardada.',
+    templateRemoved: 'Plantilla eliminada. Guarde los cambios para confirmar la eliminación.',
+    templateUpdated: 'Plantilla actualizada. Guarde los cambios para cifrarla en el almacenamiento local.',
+    rawTemplateTitle: 'Editar plantilla',
+    rawTemplateIntro: 'Edite el archivo .example directamente. Los valores existentes se conservan; ' +
+      'las variables eliminadas se mueven a variables adicionales.',
+    rawTemplate: 'Texto de la plantilla',
+    applyTemplate: 'Aplicar cambios',
     templateImported: 'Plantilla agregada. Guarde los cambios para cifrarla en el almacenamiento local.',
     templateLoadError: 'No se pudo leer la plantilla seleccionada.',
     templateFileTypeError: 'Seleccione un archivo de plantilla con extensión .example, no un archivo .env.',
@@ -145,6 +166,21 @@ const COPY = Object.freeze({
     alias: 'Vault alias',
     sourceFile: 'Template: {file}',
     importTemplate: 'Load template',
+    manageTemplates: 'Manage templates',
+    templateListTitle: 'Saved templates',
+    templateListIntro: 'Edit a template’s raw text or remove a saved template.',
+    editTemplate: 'Edit raw text',
+    removeTemplate: 'Remove',
+    removeTemplateNamed: 'Remove template {name}',
+    templateRemoveConfirm: 'Remove the "{name}" template? Save changes to confirm the removal.',
+    templateLastCannotRemove: 'At least one saved template must remain.',
+    templateRemoved: 'Template removed. Save changes to confirm the removal.',
+    templateUpdated: 'Template updated. Save changes to encrypt it in local storage.',
+    rawTemplateTitle: 'Edit template',
+    rawTemplateIntro: 'Edit the .example file directly. Existing values are preserved; ' +
+      'removed variables are moved to additional variables.',
+    rawTemplate: 'Template text',
+    applyTemplate: 'Apply changes',
     templateImported: 'Template added. Save changes to encrypt it in local storage.',
     templateLoadError: 'The selected template could not be read.',
     templateFileTypeError: 'Choose a template file ending in .example, not a .env file.',
@@ -637,11 +673,12 @@ function renderUnlocked() {
   const download = makeButton(t('download'), 'menu-item', 'download');
   const add = makeButton(t('addVariable'), 'menu-item', 'add');
   const importTemplate = makeButton(t('importTemplate'), 'menu-item', 'import-template');
+  const manageTemplates = makeButton(t('manageTemplates'), 'menu-item', 'manage-templates');
   const changePassword = makeButton(t('changePassword'), 'menu-item', 'change-password');
   const lock = makeButton(t('lock'), 'menu-item', 'lock');
   menuBar.append(
     makeActionMenu(t('fileMenu'), [save, download]),
-    makeActionMenu(t('editMenu'), [add, importTemplate]),
+    makeActionMenu(t('editMenu'), [add, importTemplate, manageTemplates]),
     makeActionMenu(t('vaultMenu'), [changePassword, lock]),
   );
 
@@ -744,10 +781,264 @@ function renderUnlocked() {
   });
   add.addEventListener('click', addCustomField);
   importTemplate.addEventListener('click', () => templateFileInputElement.click());
+  manageTemplates.addEventListener('click', openTemplateManager);
   save.addEventListener('click', () => void saveChanges());
   download.addEventListener('click', () => void downloadEnvFile());
   changePassword.addEventListener('click', openPasswordDialog);
   lock.addEventListener('click', lockVault);
+}
+
+function openTemplateManager() {
+  const data = vaultData;
+  if (!data)
+    return;
+
+  const dialog = document.createElement('dialog');
+  dialog.className = 'template-manager-dialog';
+  const panel = document.createElement('section');
+  panel.className = 'dialog-panel';
+
+  const heading = document.createElement('h2');
+  heading.id = 'template-manager-title';
+  heading.textContent = t('templateListTitle');
+  dialog.setAttribute('aria-labelledby', heading.id);
+
+  const intro = document.createElement('p');
+  intro.className = 'panel-intro';
+  intro.textContent = t('templateListIntro');
+
+  const list = document.createElement('ul');
+  list.className = 'template-management-list';
+  for (const vault of data.vaults) {
+    const item = document.createElement('li');
+    item.className = 'template-management-item';
+
+    const details = document.createElement('div');
+    details.className = 'template-management-details';
+    const name = document.createElement('strong');
+    name.textContent = vault.alias || t('unnamedVault');
+    const source = document.createElement('span');
+    source.textContent = vault.sourceName;
+    details.append(name, source);
+
+    const actions = document.createElement('div');
+    actions.className = 'template-management-actions';
+    const edit = makeButton(t('editTemplate'), 'button button-secondary', 'edit-template');
+    edit.addEventListener('click', () => openTemplateEditor(vault.id, dialog));
+    const remove = makeButton(t('removeTemplate'), 'button button-danger', 'remove-template');
+    remove.setAttribute(
+      'aria-label',
+      t('removeTemplateNamed').replace('{name}', vault.alias || t('unnamedVault')),
+    );
+    remove.disabled = data.vaults.length <= 1;
+    remove.title = remove.disabled ? t('templateLastCannotRemove') : '';
+    remove.addEventListener('click', () => {
+      if (data.vaults.length <= 1) {
+        showNotice(t('templateLastCannotRemove'), 'error');
+        return;
+      }
+
+      const confirmation = t('templateRemoveConfirm')
+        .replace('{name}', vault.alias || t('unnamedVault'));
+      if (!window.confirm(confirmation))
+        return;
+
+      dialog.close();
+      removeTemplate(vault.id);
+    });
+    actions.append(edit, remove);
+    item.append(details, actions);
+    list.append(item);
+  }
+
+  const keepTemplateNote = document.createElement('p');
+  keepTemplateNote.className = 'field-help';
+  keepTemplateNote.textContent = t('templateLastCannotRemove');
+  keepTemplateNote.hidden = data.vaults.length > 1;
+
+  const close = makeButton(t('cancel'), 'button button-secondary', 'close-template-manager');
+  close.addEventListener('click', () => dialog.close());
+  const footer = document.createElement('div');
+  footer.className = 'dialog-actions';
+  footer.append(close);
+
+  panel.append(heading, intro, list, keepTemplateNote, footer);
+  dialog.append(panel);
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog)
+      dialog.close();
+  });
+  app.append(dialog);
+  dialog.showModal();
+}
+
+/**
+ * @param {string} vaultId
+ * @param {HTMLDialogElement} managerDialog
+ */
+function openTemplateEditor(vaultId, managerDialog) {
+  const data = vaultData;
+  const vault = data?.vaults.find((item) => item.id === vaultId);
+  if (!data || !vault)
+    return;
+
+  const dialog = document.createElement('dialog');
+  dialog.className = 'template-editor-dialog';
+  const panel = document.createElement('section');
+  panel.className = 'dialog-panel';
+
+  const heading = document.createElement('h2');
+  heading.id = 'template-editor-title';
+  heading.textContent = t('rawTemplateTitle');
+  dialog.setAttribute('aria-labelledby', heading.id);
+
+  const intro = document.createElement('p');
+  intro.className = 'panel-intro';
+  intro.textContent = t('rawTemplateIntro');
+
+  const editor = document.createElement('div');
+  editor.className = 'template-editor';
+  const highlight = document.createElement('pre');
+  highlight.className = 'template-highlight';
+  highlight.setAttribute('aria-hidden', 'true');
+  const code = document.createElement('code');
+  highlight.append(code);
+
+  const textarea = document.createElement('textarea');
+  textarea.className = 'template-editor-input';
+  textarea.setAttribute('aria-label', t('rawTemplate'));
+  textarea.autocapitalize = 'off';
+  textarea.autocomplete = 'off';
+  textarea.spellcheck = false;
+  textarea.wrap = 'off';
+  textarea.value = vault.template;
+
+  const updateHighlight = () => {
+    code.innerHTML = highlightTemplate(textarea.value);
+  };
+  updateHighlight();
+  textarea.addEventListener('input', updateHighlight);
+  textarea.addEventListener('scroll', () => {
+    highlight.scrollTop = textarea.scrollTop;
+    highlight.scrollLeft = textarea.scrollLeft;
+  });
+  textarea.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab')
+      return;
+    event.preventDefault();
+    textarea.setRangeText('\t', textarea.selectionStart, textarea.selectionEnd, 'end');
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  editor.append(highlight, textarea);
+
+  const error = document.createElement('p');
+  error.className = 'field-help template-editor-error';
+  error.setAttribute('role', 'alert');
+  error.hidden = true;
+  textarea.addEventListener('input', () => {
+    error.hidden = true;
+  });
+
+  const cancel = makeButton(t('cancel'), 'button button-secondary', 'cancel-template-edit');
+  cancel.addEventListener('click', () => dialog.close());
+  const apply = makeButton(t('applyTemplate'), 'button button-primary', 'apply-template');
+  apply.addEventListener('click', () => {
+    const template = textarea.value;
+    if (new TextEncoder().encode(template).byteLength > MAX_TEMPLATE_BYTES) {
+      error.textContent = t('templateTooLarge');
+      error.hidden = false;
+      return;
+    }
+    if (parseTemplate(template).length === 0) {
+      error.textContent = t('templateNoSettings');
+      error.hidden = false;
+      return;
+    }
+
+    const index = data.vaults.findIndex((item) => item.id === vaultId);
+    if (index < 0)
+      throw new Error('The edited template is no longer saved.');
+
+    data.vaults[index] = mergeVaultTemplate(data.vaults[index], template);
+    if (data.activeVaultId === vaultId)
+      updateActiveTemplate();
+    markDirty();
+    dialog.close();
+    managerDialog.close();
+    renderUnlocked();
+    showNotice(t('templateUpdated'));
+  });
+  const actions = document.createElement('div');
+  actions.className = 'dialog-actions';
+  actions.append(cancel, apply);
+
+  panel.append(heading, intro, editor, error, actions);
+  dialog.append(panel);
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog)
+      dialog.close();
+  });
+  managerDialog.append(dialog);
+  dialog.showModal();
+  textarea.focus();
+}
+
+/**
+ * @param {string} vaultId
+ */
+function removeTemplate(vaultId) {
+  const data = vaultData;
+  if (!data || data.vaults.length <= 1)
+    return;
+
+  const index = data.vaults.findIndex((vault) => vault.id === vaultId);
+  if (index < 0)
+    return;
+
+  data.vaults.splice(index, 1);
+  if (data.activeVaultId === vaultId)
+    data.activeVaultId = data.vaults[Math.min(index, data.vaults.length - 1)].id;
+  updateActiveTemplate();
+  markDirty();
+  renderUnlocked();
+  showNotice(t('templateRemoved'));
+}
+
+/**
+ * @param {string} text
+ * @returns {string}
+ */
+function highlightTemplate(text) {
+  return text.split('\n').map((line) => {
+    if (/^\s*#/.test(line))
+      return `<span class="syntax-comment">${escapeHtml(line)}</span>`;
+
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)(=)(.*)$/.exec(line);
+    if (!match)
+      return escapeHtml(line);
+
+    const [, key, equals, value] = match;
+    const valueClass = /^(['"]).*\1$/.test(value) ? 'syntax-quoted' : 'syntax-value';
+    return `<span class="syntax-key">${escapeHtml(key)}</span>`
+      + `<span class="syntax-equals">${equals}</span>`
+      + `<span class="${valueClass}">${escapeHtml(value)}</span>`;
+  }).join('\n');
+}
+
+/**
+ * @param {string} text
+ * @returns {string}
+ */
+function escapeHtml(text) {
+  return text.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character] ?? character);
 }
 
 /**

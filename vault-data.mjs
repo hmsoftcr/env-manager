@@ -108,7 +108,7 @@ export function uniqueAlias(alias, existing) {
  * @param {string} template
  * @returns {EnvVault}
  */
-function mergeVaultTemplate(vault, template) {
+export function mergeVaultTemplate(vault, template) {
   const settingsTemplate = parseTemplate(template);
   const currentKeys = new Set(settingsTemplate.map((setting) => setting.key));
   const custom = [...vault.custom];

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createEnvVault, createInitialVaultData, migrateVaultData, uniqueAlias } from './vault-data.mjs';
+import {
+  createEnvVault,
+  createInitialVaultData,
+  mergeVaultTemplate,
+  migrateVaultData,
+  uniqueAlias,
+} from './vault-data.mjs';
 
 test('migrates the single-template vault without losing values or custom entries', () => {
   const template = '# Alias: Default\n# Database password\nDB_PASSWORD=\nNEW_SETTING=default\n';
@@ -53,4 +59,21 @@ test('creates a unique alias for duplicate template metadata', () => {
 
   assert.equal(uniqueAlias('production', [first, second]), 'production (2)');
   assert.equal(uniqueAlias('Test', [first]), 'Test');
+});
+
+test('updates a template while preserving values and moving removed variables to custom entries', () => {
+  const vault = createEnvVault('KEEP=default\nREMOVE=old\n', 'Staging', 'staging.example');
+  vault.settings.KEEP = 'saved';
+  vault.settings.REMOVE = 'keep this';
+
+  const updated = mergeVaultTemplate(vault, 'KEEP=new-default\nADD=new\n');
+
+  assert.equal(updated.settings.KEEP, 'saved');
+  assert.equal(updated.settings.ADD, 'new');
+  assert.equal(updated.settings.REMOVE, undefined);
+  assert.deepEqual(
+    updated.custom.map(({ key, value }) => [key, value]),
+    [['REMOVE', 'keep this']],
+  );
+  assert.equal(updated.template, 'KEEP=new-default\nADD=new\n');
 });

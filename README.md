@@ -12,7 +12,9 @@ ciphertext.
    saved and cannot unlock the vault after setup.
 4. Use the bundled `env.example` template or import another `.example` file with **Edit > Load template**. A
    `# Alias: Example` comment sets its initial alias; you can edit the alias in the form. Each vault keeps its own
-   template, comments, defaults, values, and additional key/value pairs.
+   template, comments, defaults, values, and additional key/value pairs. Use **Edit > Manage templates** to edit a
+   saved template's raw text with syntax highlighting or remove it. At least one saved template must remain; when
+   editing, values for removed variables are preserved as additional key/value pairs.
 5. Use the variable index to jump to a value. It appears on the left on wider screens and above the form on narrower
    screens.
 6. Save changes and use **File > Download .env**. The download contains plaintext secrets: keep it private and do not
