@@ -38,7 +38,11 @@ test('requires a secure Worker origin and a strong API key', () => {
     'http://127.0.0.1:8787',
   );
   assert.throws(() => validateSyncSettings('http://sync.example', 'a'.repeat(32)));
-  assert.throws(() => validateSyncSettings('https://sync.example/path', 'a'.repeat(32)));
+  assert.equal(
+    validateSyncSettings('https://sync.example/env-manager-sync/', 'a'.repeat(32)).endpoint,
+    'https://sync.example/env-manager-sync',
+  );
+  assert.throws(() => validateSyncSettings('https://sync.example/path?x=1', 'a'.repeat(32)));
   assert.throws(() => validateSyncSettings('https://sync.example', 'short'));
 });
 

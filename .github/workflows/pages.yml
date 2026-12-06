@@ -1,8 +1,9 @@
-name: Deploy GitHub Pages
+# Beta/QA copy: every push to `development` deploys the app to GitHub Pages. Production is deploy-cloudflare.yml.
+name: Deploy GitHub Pages (beta)
 
 on:
   push:
-    branches: [main]
+    branches: [development]
   workflow_dispatch:
 
 permissions:

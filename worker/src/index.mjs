@@ -25,7 +25,7 @@ const ENVELOPE_ITERATIONS = 600_000;
 export default {
   /**
    * @param {Request} request
-   * @param {{ SYNC_API_KEY?: string, ALLOWED_ORIGINS?: string, VAULT_STORE: VaultNamespace }} env
+   * @param {{ SYNC_API_KEY?: string, ALLOWED_ORIGINS?: string, BASE_PATH?: string, VAULT_STORE: VaultNamespace }} env
    */
   async fetch(request, env) {
     const origin = request.headers.get('Origin');
@@ -51,7 +51,8 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders });
 
     const url = new URL(request.url);
-    if (url.pathname !== API_PATH)
+    const basePath = (env.BASE_PATH ?? '').replace(/\/+$/, '');
+    if (url.pathname !== basePath + API_PATH)
       return withCors(json({ error: 'route_not_found' }, 404), corsHeaders);
     if (request.method !== 'GET' && request.method !== 'PUT')
       return withCors(json({ error: 'method_not_allowed' }, 405), corsHeaders);

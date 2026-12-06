@@ -31,17 +31,17 @@ export function validateSyncSettings(endpoint, apiKey) {
   if ((parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback))
     || parsed.username
     || parsed.password
-    || parsed.pathname !== '/'
+    || !/^(\/|(\/[A-Za-z0-9._~-]+)+\/?)$/.test(parsed.pathname)
     || parsed.search
     || parsed.hash)
-    throw new Error('Enter an HTTPS Worker origin without a path, query, or credentials.');
+    throw new Error('Enter an HTTPS Worker address without a query or credentials.');
 
   const normalizedKey = apiKey.trim();
   if (normalizedKey.length < 32 || !/^[\x21-\x7e]+$/.test(normalizedKey))
     throw new Error('The sync API key must be at least 32 characters.');
 
   return {
-    endpoint: parsed.origin,
+    endpoint: parsed.origin + parsed.pathname.replace(/\/+$/, ''),
     apiKey: normalizedKey,
   };
 }
@@ -292,7 +292,7 @@ async function request(config, fetchImpl, path, init) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    return await fetchImpl(new URL(path, config.endpoint), {
+    return await fetchImpl(new URL(`${config.endpoint}${path}`), {
       ...init,
       credentials: 'omit',
       signal: controller.signal,

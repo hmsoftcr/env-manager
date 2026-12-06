@@ -126,3 +126,18 @@ test('requires a valid key before serving a vault', async () => {
   const response = await worker.fetch(request('GET'), env);
   assert.equal(response.status, 503);
 });
+
+test('serves the API under an optional base path only', async () => {
+  const env = { ...makeEnv(), BASE_PATH: '/env-manager-sync' };
+  const headers = { Origin: ORIGIN, Authorization: `Bearer ${API_KEY}` };
+  const prefixed = await worker.fetch(new Request(
+    'https://worker.example/env-manager-sync/api/v1/vault',
+    { headers },
+  ), env);
+  assert.equal(prefixed.status, 404);
+  assert.deepEqual(await prefixed.json(), { error: 'not_found' });
+
+  const bare = await worker.fetch(new Request('https://worker.example/api/v1/vault', { headers }), env);
+  assert.equal(bare.status, 404);
+  assert.deepEqual(await bare.json(), { error: 'route_not_found' });
+});

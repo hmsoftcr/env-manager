@@ -1,0 +1,13 @@
+// The Env Manager app on Cloudflare: Workers static assets, no Worker code. Served at
+// https://tools.hmsoftcr.com/env-manager/ (the files are copied into _site/env-manager/ by build-site.sh).
+// The first deploy creates the DNS record and certificate for the hostname (hmsoftcr.com is on Cloudflare).
+// The sync Worker (worker/) answers on the same hostname under /env-manager-sync/*.
+{
+  "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
+  "name": "env-manager-web",
+  "compatibility_date": "2025-09-01",
+  "assets": { "directory": "_site" },
+  "routes": [{ "pattern": "tools.hmsoftcr.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}

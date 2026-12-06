@@ -91,6 +91,20 @@ Run `node --test` from the project directory.
 
 ## Deploy to GitHub Pages
 
-The included workflow deploys the static app when changes are pushed to `main`. In the repository settings, set
+The included workflow deploys the static app when changes are pushed to `development` (the default branch; this is the beta/QA copy, production is Cloudflare). In the repository settings, set
 **Pages > Build and deployment > Source** to **GitHub Actions**. The app and its service worker support repository
 pages hosted under a project subpath.
+
+## Deploy to Cloudflare (tools.hmsoftcr.com)
+
+1. Run `./build-site.sh`, then `npx wrangler@4 deploy` from the project directory. The app is served at
+   `https://tools.hmsoftcr.com/env-manager/`; the first deploy creates the DNS record and certificate.
+2. From `worker/`, run `npx wrangler@4 deploy`, then `openssl rand -base64 32` and `npx wrangler@4 secret put SYNC_API_KEY`.
+3. In the app, open **Sync** and enter `https://tools.hmsoftcr.com/env-manager-sync` and the same key.
+
+The sync address may include a path prefix; the Worker's `BASE_PATH` variable must match it.
+
+Pushing to the `production` branch runs the same steps in GitHub Actions
+([deploy-cloudflare.yml](./.github/workflows/deploy-cloudflare.yml)) after the tests pass. Add the repository secrets
+`CLOUDFLARE_API_TOKEN` (permissions: Workers Scripts Edit, Zone Read, DNS Edit for hmsoftcr.com) and
+`CLOUDFLARE_ACCOUNT_ID`. Set `SYNC_API_KEY` once by hand as above.

@@ -12,3 +12,6 @@ __pycache__/
 *.py[cod]
 node_modules/
 *.log
+
+# Deploy output
+_site/
