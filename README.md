@@ -10,19 +10,23 @@ ciphertext.
 2. Open `http://127.0.0.1:8765/` in your browser. The server binds to loopback and serves an explicit file allowlist.
 3. On first use, enter the temporary code `1234` and set a new password of at least 12 characters. The code is not
    saved and cannot unlock the vault after setup.
-4. Use the bundled `env.example` template or import another `.example` file with **Edit > Load template**. A
+4. Use the bundled `env.example` template or import another `.example` file with **File > Load template**. A
    `# Alias: Example` comment sets its initial alias; you can edit the alias in the form. Each vault keeps its own
    template, comments, defaults, values, and additional key/value pairs. Use **Edit > Manage templates** to edit a
    saved template's raw text with syntax highlighting or remove it. At least one saved template must remain; when
    editing, values for removed variables are preserved as additional key/value pairs.
 5. Use the variable index to jump to a value. It appears on the left on wider screens and above the form on narrower
    screens.
-6. Save changes and use **File > Download .env**. The download contains plaintext secrets: keep it private and do not
-   add it to version control.
-7. Use **File > Export encrypted backup** to download every saved template and value as an encrypted JSON file.
-   To restore it, open or set up the app, choose **File > Import encrypted backup**, select the file, and enter the
-   password used when that backup was created. Confirming replaces all vaults in this browser; the backup password
-   becomes the restored vault password.
+6. Changes are saved automatically every five minutes. Save at any time with **Ctrl/Cmd+S**. Use **File > Download
+   .env** (**Ctrl/Cmd+E**) to create an output file. The download contains plaintext secrets: keep it private and do
+   not add it to version control.
+7. Use **Vault > Export encrypted backup** to download every saved template and value as an encrypted JSON file
+   (**Ctrl/Cmd+Shift+S**). To restore it, open or set up the app, choose **Vault > Import encrypted backup**, select
+   the file, and enter the password used when that backup was created. Confirming replaces all vaults in this browser;
+   the backup password becomes the restored vault password.
+
+Use **Ctrl/Cmd+O** to load a template from the keyboard. On macOS, use **Command** instead of **Ctrl** for these
+shortcuts.
 
 The app's default theme follows the operating system's light/dark setting. Its default language follows the browser's
 preferred language (Spanish or English); use the language button to switch for the current session.

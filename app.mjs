@@ -20,6 +20,7 @@ import {
 const INITIAL_PASSWORD = '1234';
 const MIN_PASSWORD_LENGTH = 12;
 const MAX_TEMPLATE_BYTES = 1024 * 1024;
+const AUTOSAVE_INTERVAL_MS = 5 * 60 * 1000;
 const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 const COPY = Object.freeze({
@@ -315,6 +316,8 @@ let vaultKey = null;
 /** @type {VaultEnvelope | null} */
 let envelope = null;
 let dirty = false;
+/** @type {Promise<void> | null} */
+let savePromise = null;
 let deferredInstallPrompt = null;
 
 /**
@@ -703,19 +706,27 @@ function renderUnlocked() {
   menuBar.setAttribute('aria-label', t('actionMenus'));
 
   const save = makeButton(t('save'), 'menu-item', 'save');
+  save.setAttribute('aria-keyshortcuts', 'Control+S Meta+S');
+  save.title = 'Ctrl/Cmd+S';
   save.disabled = !dirty;
   const download = makeButton(t('download'), 'menu-item', 'download');
+  download.setAttribute('aria-keyshortcuts', 'Control+E Meta+E');
+  download.title = 'Ctrl/Cmd+E';
   const exportBackup = makeButton(t('exportBackup'), 'menu-item', 'export-backup');
+  exportBackup.setAttribute('aria-keyshortcuts', 'Control+Shift+S Meta+Shift+S');
+  exportBackup.title = 'Ctrl/Cmd+Shift+S';
   const importBackup = makeButton(t('importBackup'), 'menu-item', 'import-backup');
   const add = makeButton(t('addVariable'), 'menu-item', 'add');
   const importTemplate = makeButton(t('importTemplate'), 'menu-item', 'import-template');
+  importTemplate.setAttribute('aria-keyshortcuts', 'Control+O Meta+O');
+  importTemplate.title = 'Ctrl/Cmd+O';
   const manageTemplates = makeButton(t('manageTemplates'), 'menu-item', 'manage-templates');
   const changePassword = makeButton(t('changePassword'), 'menu-item', 'change-password');
   const lock = makeButton(t('lock'), 'menu-item', 'lock');
   menuBar.append(
-    makeActionMenu(t('fileMenu'), [save, download, exportBackup, importBackup]),
-    makeActionMenu(t('editMenu'), [add, importTemplate, manageTemplates]),
-    makeActionMenu(t('vaultMenu'), [changePassword, lock]),
+    makeActionMenu(t('fileMenu'), [save, download, importTemplate]),
+    makeActionMenu(t('editMenu'), [add, manageTemplates]),
+    makeActionMenu(t('vaultMenu'), [exportBackup, importBackup, changePassword, lock]),
   );
 
   const panel = document.createElement('section');
@@ -1212,6 +1223,33 @@ document.addEventListener('click', (event) => {
 });
 
 document.addEventListener('keydown', (event) => {
+  const hasShortcutModifier = event.ctrlKey || event.metaKey;
+  if (hasShortcutModifier && !event.altKey && vaultData) {
+    const key = event.key.toLowerCase();
+    let action = null;
+    if (key === 's' && event.shiftKey)
+      action = 'export-backup';
+    else if (key === 's')
+      action = 'save';
+    else if (key === 'o' && !event.shiftKey)
+      action = 'import-template';
+    else if (key === 'e' && !event.shiftKey)
+      action = 'download';
+
+    if (action) {
+      event.preventDefault();
+      if (action === 'save')
+        void saveChanges();
+      else if (action === 'export-backup')
+        void exportEncryptedBackup();
+      else if (action === 'import-template')
+        templateFileInputElement.click();
+      else
+        void downloadEnvFile();
+      return;
+    }
+  }
+
   if (event.key !== 'Escape')
     return;
 
@@ -1411,6 +1449,12 @@ function validateData(data) {
 async function saveChanges() {
   if (!vaultData || !vaultKey || !envelope)
     return;
+  if (savePromise) {
+    await savePromise;
+    if (dirty)
+      await saveChanges();
+    return;
+  }
 
   const validationError = validateData(vaultData);
   if (validationError) {
@@ -1428,19 +1472,26 @@ async function saveChanges() {
   }
   showNotice('');
 
-  try {
-    const snapshot = JSON.stringify(vaultData);
-    const updatedEnvelope = await sealVault(JSON.parse(snapshot), vaultKey, envelope);
-    writeEnvelope(updatedEnvelope);
-    envelope = updatedEnvelope;
-    dirty = JSON.stringify(vaultData) !== snapshot;
-    renderUnlocked();
-  } catch {
-    if (saveButton instanceof HTMLButtonElement) {
-      saveButton.disabled = false;
-      saveButton.textContent = t('save');
+  savePromise = (async () => {
+    try {
+      const snapshot = JSON.stringify(vaultData);
+      const updatedEnvelope = await sealVault(JSON.parse(snapshot), vaultKey, envelope);
+      writeEnvelope(updatedEnvelope);
+      envelope = updatedEnvelope;
+      dirty = JSON.stringify(vaultData) !== snapshot;
+      renderUnlocked();
+    } catch {
+      if (saveButton instanceof HTMLButtonElement) {
+        saveButton.disabled = false;
+        saveButton.textContent = t('save');
+      }
+      showNotice(t('saveError'), 'error');
     }
-    showNotice(t('saveError'), 'error');
+  })();
+  try {
+    await savePromise;
+  } finally {
+    savePromise = null;
   }
 }
 
@@ -1813,5 +1864,10 @@ window.addEventListener('appinstalled', () => {
   installButton.hidden = true;
   deferredInstallPrompt = null;
 });
+
+window.setInterval(() => {
+  if (dirty && vaultData)
+    void saveChanges();
+}, AUTOSAVE_INTERVAL_MS);
 
 void start();
