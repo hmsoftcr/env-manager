@@ -32,6 +32,40 @@ the browser as encrypted ciphertext.
 Use **Ctrl/Cmd+O** to load a template from the keyboard. On macOS, use **Command** instead of **Ctrl** for these
 shortcuts.
 
+## Read-only command-line access
+
+Use the Python CLI to inspect or download a vault from your sync Worker. It requires Python 3.9 or later and the
+`cryptography` package for AES-GCM decryption. Set up an isolated environment and install the dependency:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+For Python installations without `pip`, create the environment with the Python distribution's venv support or install
+its venv/pip package first. Then run the CLI with the environment's interpreter:
+
+```sh
+.venv/bin/python tools/env_vault.py --endpoint-url https://tools.hmsoftcr.com/env-manager-sync --list-vaults
+.venv/bin/python tools/env_vault.py --endpoint-url https://tools.hmsoftcr.com/env-manager-sync --list-keys --vault Production
+.venv/bin/python tools/env_vault.py --endpoint-url https://tools.hmsoftcr.com/env-manager-sync --get API_TOKEN --vault Production
+.venv/bin/python tools/env_vault.py --endpoint-url https://tools.hmsoftcr.com/env-manager-sync --download --vault Production
+```
+
+Command-line options take precedence; if omitted, settings fall back to `ENV_MANAGER_ENDPOINT_URL`,
+`ENV_MANAGER_ENDPOINT_KEY`, `ENV_MANAGER_VAULT`, `ENV_MANAGER_ACTION`, `ENV_MANAGER_VARIABLE_KEY`, and
+`ENV_MANAGER_OUTPUT`. `ENV_MANAGER_ACTION` accepts `list-vaults`, `list-keys`, `get`, or `download`. The vault password
+comes from `ENV_MANAGER_VAULT_PASSWORD` or a hidden interactive prompt. The API key is also prompted without echoing
+if it is not provided. Avoid `--endpoint-key` when possible because command-line arguments may appear in shell history
+or process listings.
+
+Vault aliases are matched case-insensitively; if `--vault` is omitted, the active vault is used. `--list-keys` prints
+names only, while `--get KEY` prints that value to stdout. `--download` writes `<vault-alias>.env` in the current
+directory with owner-only permissions and refuses to overwrite an existing file. Use `--output PATH` to choose another
+path or `--output -` to send the plaintext file to stdout. Remote access uses authenticated GET requests only: this CLI
+cannot create, update, or delete remote vault data. Downloaded files and values printed to stdout are plaintext
+secrets; protect them accordingly.
+
 The app's default theme follows the operating system's light/dark setting. Its default language follows the browser's
 preferred language (Spanish or English); use the language button to switch for the current session.
 
@@ -91,7 +125,8 @@ This project is licensed under the MIT License; see [LICENSE](./LICENSE) for the
 
 ## Tests
 
-Run `node --test` from the project directory.
+Run `node --test` and `python3 -m unittest discover -s tools -p 'test_*.py'` from the project directory. The Python
+tests require the dependency in `requirements.txt`.
 
 ## Deploy to GitHub Pages
 
