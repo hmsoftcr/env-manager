@@ -358,10 +358,18 @@ def merge_vault_template(vault: Dict[str, Any], template: str) -> Dict[str, Any]
     return {**vault, "alias": alias, "template": template, "settings": settings, "custom": custom}
 
 
-def normalize_vault_data(data: Dict[str, Any], default_template: str) -> Dict[str, Any]:
+def normalize_vault_data(
+    data: Dict[str, Any],
+    default_template: Optional[str] = None,
+) -> Dict[str, Any]:
     if "vaults" in data:
         vaults = [
-            merge_vault_template(vault, default_template if vault["isDefault"] else vault["template"])
+            merge_vault_template(
+                vault,
+                default_template
+                if vault["isDefault"] and default_template is not None
+                else vault["template"],
+            )
             for vault in data["vaults"]
         ]
         active_id = data["activeVaultId"]
@@ -369,16 +377,17 @@ def normalize_vault_data(data: Dict[str, Any], default_template: str) -> Dict[st
             active_id = vaults[0]["id"]
         normalized = {"schemaVersion": 2, "vaults": vaults, "activeVaultId": active_id}
     else:
+        template = default_template or ""
         vault = {
             "id": str(uuid.uuid4()),
-            "alias": parse_template_alias(default_template) or "Default",
+            "alias": parse_template_alias(template) or "Default",
             "sourceName": "env.example",
             "isDefault": True,
-            "template": default_template,
+            "template": template,
             "settings": dict(data["settings"]),
             "custom": [dict(entry) for entry in data["custom"]],
         }
-        vault = merge_vault_template(vault, default_template)
+        vault = merge_vault_template(vault, template)
         normalized = {"schemaVersion": 2, "vaults": [vault], "activeVaultId": vault["id"]}
 
     if "counter" in data:
@@ -510,8 +519,11 @@ def run(argv: Optional[Sequence[str]] = None) -> int:
     if password is None:
         password = prompt_secret("Vault password", "ENV_MANAGER_VAULT_PASSWORD")
     data = decrypt_vault(remote, password)
-    template = (PROJECT_ROOT / "env.example").read_text(encoding="utf-8")
-    vault_data = normalize_vault_data(data, template)
+    template_path = PROJECT_ROOT / "env.example"
+    default_template = (
+        template_path.read_text(encoding="utf-8") if template_path.is_file() else None
+    )
+    vault_data = normalize_vault_data(data, default_template)
 
     if options.action == "list-vaults":
         for vault in vault_data["vaults"]:

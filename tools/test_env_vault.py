@@ -1,5 +1,6 @@
 import base64
-from io import BytesIO
+from contextlib import redirect_stderr
+from io import BytesIO, StringIO
 import json
 import os
 import subprocess
@@ -17,7 +18,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
-from tools.env_vault import CliError, decrypt_vault, fetch_remote_vault, normalize_vault_data
+from tools.env_vault import CliError, decrypt_vault, fetch_remote_vault, normalize_vault_data, run
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -211,6 +212,50 @@ class EnvVaultCliTests(unittest.TestCase):
 
         self.assertEqual(self.methods, ["GET"] * 5)
         self.assertEqual(self.authorization, ["Bearer " + API_KEY] * 5)
+
+    def test_download_works_without_a_local_env_example(self) -> None:
+        vault_data = {
+            "schemaVersion": 2,
+            "vaults": [
+                {
+                    "id": "hm-pos-id",
+                    "alias": "HM POS",
+                    "sourceName": "hm-pos.example",
+                    "isDefault": True,
+                    "template": "# HM POS settings\nPOS_TOKEN=\n",
+                    "settings": {"POS_TOKEN": "remote-value"},
+                    "custom": [],
+                }
+            ],
+            "activeVaultId": "hm-pos-id",
+        }
+        with tempfile.TemporaryDirectory() as project_directory:
+            output_path = Path(project_directory) / "hm-pos.env"
+            arguments = [
+                "--endpoint-url",
+                self.endpoint,
+                "--endpoint-key",
+                API_KEY,
+                "--vault",
+                "HM POS",
+                "--download",
+                "--output",
+                str(output_path),
+            ]
+            with (
+                patch("tools.env_vault.PROJECT_ROOT", Path(project_directory)),
+                patch("tools.env_vault.fetch_remote_vault", return_value={}),
+                patch("tools.env_vault.decrypt_vault", return_value=vault_data),
+                patch.dict(os.environ, {"ENV_MANAGER_VAULT_PASSWORD": PASSWORD}),
+                redirect_stderr(StringIO()),
+            ):
+                result = run(arguments)
+
+            self.assertEqual(result, 0)
+            self.assertEqual(
+                output_path.read_text(encoding="utf-8"),
+                "# HM POS settings\nPOS_TOKEN='remote-value'\n",
+            )
 
     def test_decrypts_a_legacy_envelope_created_by_the_app(self) -> None:
         legacy_data = decrypt_vault(
