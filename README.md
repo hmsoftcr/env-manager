@@ -93,6 +93,24 @@ data while locked, not a compromised browser or computer: values are in memory w
 downloaded `.env`. Keep the computer access-controlled and protect downloaded environment files with appropriate
 permissions.
 
+## Alternatives
+
+Several tools overlap with parts of Env Manager, but use different workflows:
+
+- [dotenvx](https://dotenvx.com/docs/encrypted-env-file) encrypts `.env` values and provides a CLI to decrypt them at
+  runtime. It is a file-and-command-line workflow, rather than a browser-based template editor and vault.
+- [Infisical](https://infisical.com/docs/documentation/getting-started/introduction) and
+  [Doppler](https://docs.doppler.com/docs/getting-started) manage and synchronize secrets across projects, machines,
+  and deployment environments. Infisical can be self-hosted; both are broader secrets-management platforms.
+- [1Password CLI](https://developer.1password.com/docs/cli/secrets-environment-variables/) can provide secrets to a
+  process as environment variables, avoiding a plaintext `.env` file. It requires a 1Password account.
+- [direnv](https://direnv.net/) loads and unloads environment variables as you enter and leave project directories. It
+  does not provide an encrypted vault or template editor.
+
+Env Manager's focus is a lightweight, offline-capable browser interface for building `.env` files from templates and
+keeping their values in a local encrypted vault, with optional encrypted sync. These alternatives may be a better fit
+for teams that need centralized secret management, runtime injection, or automatic shell environment loading.
+
 ## Deploy the optional sync Worker
 
 The Worker stores one encrypted vault per deployment in a Durable Object. It does not decrypt vault contents. Deploy a
